@@ -27,11 +27,6 @@ import { seoConfig } from "@lib/config/next-seo.config";
 
 import { GoogleTagManagerComponent } from "@components/GTM";
 
-export interface CalPageWrapper {
-  (props?: AppProps): JSX.Element;
-  PageWrapper?: AppProps["Component"]["PageWrapper"];
-}
-
 const interFont = Inter({ subsets: ["latin"], variable: "--font-sans", preload: true, display: "swap" });
 const calFont = localFont({
   src: "../fonts/CalSans-SemiBold.woff2",

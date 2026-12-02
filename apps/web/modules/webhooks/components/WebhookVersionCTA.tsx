@@ -22,6 +22,7 @@ const webhookVersionItems = WEBHOOK_VERSION_OPTIONS.map((option) => ({
 export function WebhookVersionCTA({ formMethods }: { formMethods: UseFormReturn<WebhookFormValues> }) {
   const { t } = useLocale();
   const version = formMethods.watch("version");
+  const docsUrl = getWebhookVersionDocsUrl(version);
   const selectedVersionItem =
     webhookVersionItems.find((item) => item.value === version) ?? webhookVersionItems[0];
 
@@ -57,30 +58,32 @@ export function WebhookVersionCTA({ formMethods }: { formMethods: UseFormReturn<
           />
           <TooltipPopup>{t("webhook_version")}</TooltipPopup>
         </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                render={
-                  <Link
-                    className="flex text-muted-foreground hover:text-foreground"
-                    href={getWebhookVersionDocsUrl(version)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  />
-                }>
-                <ExternalLinkIcon />
-              </Button>
-            }
-          />
-          <TooltipPopup>
-            {t("webhook_version_docs", {
-              version: getWebhookVersionLabel(version),
-            })}
-          </TooltipPopup>
-        </Tooltip>
+        {docsUrl && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  render={
+                    <Link
+                      className="flex text-muted-foreground hover:text-foreground"
+                      href={docsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    />
+                  }>
+                  <ExternalLinkIcon />
+                </Button>
+              }
+            />
+            <TooltipPopup>
+              {t("webhook_version_docs", {
+                version: getWebhookVersionLabel(version),
+              })}
+            </TooltipPopup>
+          </Tooltip>
+        )}
       </TooltipProvider>
     </div>
   );

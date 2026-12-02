@@ -85,8 +85,6 @@ export class CancelledAuditActionService implements IAuditActionService {
   }
 }
 
-export type CancelledAuditData = z.infer<typeof fieldsSchemaV1>;
-
 export type CancelledAuditDisplayData = {
   cancellationReason: string | null;
   cancelledBy: string | null;

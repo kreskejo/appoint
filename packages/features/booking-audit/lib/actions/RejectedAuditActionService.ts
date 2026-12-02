@@ -84,8 +84,6 @@ export class RejectedAuditActionService implements IAuditActionService {
   }
 }
 
-export type RejectedAuditData = z.infer<typeof fieldsSchemaV1>;
-
 export type RejectedAuditDisplayData = {
   rejectionReason: string | null;
   previousStatus: BookingStatus | null;

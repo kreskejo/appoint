@@ -18,6 +18,10 @@ import { PrismaModule } from "@/modules/prisma/prisma.module";
 import { TokensModule } from "@/modules/tokens/tokens.module";
 import { UsersModule } from "@/modules/users/users.module";
 
+// OAuth client credentials are accepted on the routes they are documented for (managed users, webhooks,
+// token refresh, bookings), not on /v2/me, where they used to act as the organization owner.
+const clientCredentialsRoute = (clientId: string) => `/v2/oauth-clients/${clientId}/users`;
+
 describe("AppController", () => {
   describe("Rate limiting", () => {
     let app: INestApplication;
@@ -171,6 +175,36 @@ describe("AppController", () => {
         expect(afterBlockResponse.headers["x-ratelimit-limit-default"]).toBe(limit.toString());
         expect(afterBlockResponse.headers["x-ratelimit-remaining-default"]).toBe((limit - 1).toString());
         expect(Number(afterBlockResponse.headers["x-ratelimit-reset-default"])).toBeGreaterThan(0);
+      },
+      15 * 1000
+    );
+
+    it(
+      "api keys of one user without limits of their own - should share one rate limit",
+      async () => {
+        const limit = mockDefaultLimit;
+        const { keyString } = await apiKeysRepositoryFixture.createApiKey(user.id, null);
+        const keys = [apiKeyString, `cal_test_${keyString}`];
+
+        for (let i = 1; i <= limit; i++) {
+          const response = await request(app.getHttpServer())
+            .get("/v2/me")
+            .set({ Authorization: `Bearer ${keys[i % 2]}` })
+            .expect(200);
+
+          expect(response.headers["x-ratelimit-remaining-default"]).toBe((limit - i).toString());
+        }
+
+        // a further key is no further allowance: both are blocked
+        for (const key of keys) {
+          await request(app.getHttpServer()).get("/v2/me").set("Authorization", `Bearer ${key}`).expect(429);
+        }
+
+        // a key with limits of its own is counted on its own
+        await request(app.getHttpServer())
+          .get("/v2/me")
+          .set("Authorization", `Bearer ${apiKeyStringWithRateLimit}`)
+          .expect(200);
       },
       15 * 1000
     );
@@ -350,7 +384,7 @@ describe("AppController", () => {
 
         for (let i = 1; i <= limit; i++) {
           const response = await request(app.getHttpServer())
-            .get("/v2/me")
+            .get(clientCredentialsRoute(oAuthClient.id))
             .set(X_CAL_CLIENT_ID, oAuthClient.id)
             .set(X_CAL_SECRET_KEY, oAuthClient.secret)
             .expect(200);
@@ -361,7 +395,7 @@ describe("AppController", () => {
         }
 
         const blockedResponse = await request(app.getHttpServer())
-          .get("/v2/me")
+          .get(clientCredentialsRoute(oAuthClient.id))
           .set(X_CAL_CLIENT_ID, oAuthClient.id)
           .set(X_CAL_SECRET_KEY, oAuthClient.secret)
           .expect(429);
@@ -375,7 +409,7 @@ describe("AppController", () => {
         await new Promise((resolve) => setTimeout(resolve, blockDuration));
 
         const afterBlockResponse = await request(app.getHttpServer())
-          .get("/v2/me")
+          .get(clientCredentialsRoute(oAuthClient.id))
           .set(X_CAL_CLIENT_ID, oAuthClient.id)
           .set(X_CAL_SECRET_KEY, oAuthClient.secret)
           .expect(200);

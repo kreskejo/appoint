@@ -4,7 +4,7 @@ import { submitAndWaitForResponse } from "./lib/testUtils";
 
 test.describe.configure({ mode: "serial" });
 
-test.describe("unauthorized user sees correct translations (de)", async () => {
+test.describe("unauthorized user sees correct translations (de)", () => {
   test.use({
     locale: "de",
   });
@@ -25,7 +25,7 @@ test.describe("unauthorized user sees correct translations (de)", async () => {
   });
 });
 
-test.describe("unauthorized user sees correct translations (ar)", async () => {
+test.describe("unauthorized user sees correct translations (ar)", () => {
   test.use({
     locale: "ar",
   });
@@ -45,7 +45,7 @@ test.describe("unauthorized user sees correct translations (ar)", async () => {
   });
 });
 
-test.describe("unauthorized user sees correct translations (zh)", async () => {
+test.describe("unauthorized user sees correct translations (zh)", () => {
   test.use({
     locale: "zh",
   });
@@ -65,7 +65,7 @@ test.describe("unauthorized user sees correct translations (zh)", async () => {
   });
 });
 
-test.describe("unauthorized user sees correct translations (zh-CN)", async () => {
+test.describe("unauthorized user sees correct translations (zh-CN)", () => {
   test.use({
     locale: "zh-CN",
   });
@@ -85,7 +85,7 @@ test.describe("unauthorized user sees correct translations (zh-CN)", async () =>
   });
 });
 
-test.describe("unauthorized user sees correct translations (zh-TW)", async () => {
+test.describe("unauthorized user sees correct translations (zh-TW)", () => {
   test.use({
     locale: "zh-TW",
   });
@@ -105,7 +105,7 @@ test.describe("unauthorized user sees correct translations (zh-TW)", async () =>
   });
 });
 
-test.describe("unauthorized user sees correct translations (pt)", async () => {
+test.describe("unauthorized user sees correct translations (pt)", () => {
   test.use({
     locale: "pt",
   });
@@ -125,7 +125,7 @@ test.describe("unauthorized user sees correct translations (pt)", async () => {
   });
 });
 
-test.describe("unauthorized user sees correct translations (pt-br)", async () => {
+test.describe("unauthorized user sees correct translations (pt-br)", () => {
   test.use({
     locale: "pt-BR",
   });
@@ -145,7 +145,7 @@ test.describe("unauthorized user sees correct translations (pt-br)", async () =>
   });
 });
 
-test.describe("unauthorized user sees correct translations (es-419)", async () => {
+test.describe("unauthorized user sees correct translations (es-419)", () => {
   test.use({
     locale: "es",
   });
@@ -166,7 +166,7 @@ test.describe("unauthorized user sees correct translations (es-419)", async () =
   });
 });
 
-test.describe("authorized user sees correct translations (de)", async () => {
+test.describe("authorized user sees correct translations (de)", () => {
   test.use({
     locale: "en",
   });
@@ -242,7 +242,7 @@ test.describe("authorized user sees correct translations (de)", async () => {
   });
 });
 
-test.describe("authorized user sees correct translations (pt-br)", async () => {
+test.describe("authorized user sees correct translations (pt-br)", () => {
   test.use({
     locale: "en",
   });
@@ -314,7 +314,7 @@ test.describe("authorized user sees correct translations (pt-br)", async () => {
   });
 });
 
-test.describe("authorized user sees correct translations (ar)", async () => {
+test.describe("authorized user sees correct translations (ar)", () => {
   test.use({
     locale: "en",
   });
@@ -386,7 +386,7 @@ test.describe("authorized user sees correct translations (ar)", async () => {
   });
 });
 
-test.describe("authorized user sees changed translations (de->ar)", async () => {
+test.describe("authorized user sees changed translations (de->ar)", () => {
   test.use({
     locale: "en",
   });
@@ -447,7 +447,7 @@ test.describe("authorized user sees changed translations (de->ar)", async () => 
   });
 });
 
-test.describe("authorized user sees changed translations (de->pt-BR) [locale1]", async () => {
+test.describe("authorized user sees changed translations (de->pt-BR) [locale1]", () => {
   test.use({
     locale: "en",
   });

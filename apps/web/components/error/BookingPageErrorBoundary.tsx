@@ -8,7 +8,13 @@ export default function BookingPageErrorBoundary({ children }: { children: React
   return (
     <ErrorBoundary
       fallbackRender={({ error, resetErrorBoundary }) => (
-        <ErrorPage reset={resetErrorBoundary} error={error} message={`${error}`} displayDebug={true} />
+        // Anything can be thrown, so the boundary hands over an unknown value.
+        <ErrorPage
+          reset={resetErrorBoundary}
+          error={error instanceof Error ? error : new Error(String(error))}
+          message={`${error}`}
+          displayDebug={true}
+        />
       )}
       onError={(error, info) => {
         console.error(error);

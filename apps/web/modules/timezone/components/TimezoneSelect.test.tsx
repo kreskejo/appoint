@@ -1,6 +1,6 @@
 /* eslint-disable playwright/missing-playwright-await */
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
-import type { Props as SelectProps } from "react-timezone-select";
+import type { TimezoneSelectProps as SelectProps } from "@calcom/features/timezone/components/TimezoneSelectComponent";
 import { vi } from "vitest";
 
 import dayjs from "@calcom/dayjs";
@@ -34,8 +34,7 @@ const runtimeMock = async (isPending: boolean) => {
   mockedLib.trpc = updatedTrcp;
 };
 
-const formatOffset = (offset: string) =>
-  offset.replace(/^([-+])(0)(\d):00$/, (_, sign, _zero, hour) => `${sign}${hour}:00`);
+const formatOffset = (offset: string) => offset.replace(/^([-+])0(\d):(\d{2})$/, "$1$2:$3");
 const formatTimeZoneWithOffset = (timeZone: string) =>
   `${timeZone} GMT ${formatOffset(dayjs.tz(undefined, timeZone).format("Z"))}`;
 
@@ -73,6 +72,25 @@ const openMenu = async () => {
   });
 };
 
+// Was written inside a beforeAll hook; vitest hoists it to the top either way. The tests that need
+// another answer replace the hook's return value themselves.
+vi.mock("@calcom/trpc/react", () => ({
+  trpc: {
+    viewer: {
+      timezones: {
+        cityTimezones: {
+          useQuery() {
+            return {
+              data: cityTimezonesMock,
+              isPending: false,
+            };
+          },
+        },
+      },
+    },
+  },
+}));
+
 describe("Test TimezoneSelect", () => {
   afterEach(() => {
     vi.clearAllMocks();
@@ -80,29 +98,6 @@ describe("Test TimezoneSelect", () => {
   });
 
   describe("Test TimezoneSelect with isPending = false", () => {
-    beforeAll(async () => {
-      // INFO: This needs to be here before the other calls to runtimeMock. For some reason,
-      // when we moved this file from @calcom/ui, the imports started breaking, resulting in
-      // errors of "Cannot set property 'trpc' of [object Module] which has only a getter"
-      // TODO: Update this pattern to be more consistent. Using this direct mocking in the
-      // functions below breaks some tests.
-      vi.mock("@calcom/trpc/react", () => ({
-        trpc: {
-          viewer: {
-            timezones: {
-              cityTimezones: {
-                useQuery() {
-                  return {
-                    data: cityTimezonesMock,
-                    isPending: false,
-                  };
-                },
-              },
-            },
-          },
-        },
-      }));
-    });
     test("Should render with the correct CSS when provided with classNames prop", async () => {
       renderSelect({ value: timezoneMockValues[0], classNames });
       openMenu();
@@ -169,7 +164,7 @@ describe("Test TimezoneSelect", () => {
         fireEvent.keyDown(element, { key: "ArrowDown", code: "ArrowDown" });
       });
 
-      expect(onChangeMock).toBeCalled();
+      expect(onChangeMock).toHaveBeenCalled();
     });
   });
 

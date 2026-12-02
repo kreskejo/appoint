@@ -1,5 +1,6 @@
 "use client";
 
+import type { JSX } from "react";
 import { sdkActionManager, useIsEmbed } from "@calcom/embed-core/embed-iframe";
 import { useBookerEmbedEvents } from "@calcom/embed-core/src/embed-iframe/react-hooks";
 import type { BookerProps } from "@calcom/features/bookings/Booker";
@@ -244,7 +245,7 @@ const BookerWebWrapperComponent = (props: BookerWebWrapperAtomProps): JSX.Elemen
           return;
         }
         const newUrl = new URL(`${WEBAPP_URL}/login`);
-        newUrl.searchParams.set("callbackUrl", window.location.pathname);
+        newUrl.searchParams.set("callbackUrl", `${window.location.pathname}${window.location.search}`);
         newUrl.searchParams.set("overlayCalendar", "true");
         router.push(newUrl.toString());
       }}

@@ -1,8 +1,7 @@
-Cal.diy api v2 is a [Nest.js](https://github.com/nestjs/nest) project.
+Appoint api v2 is a [Nest.js](https://github.com/nestjs/nest) project.
 
 # Local development
-This setup will allow you to develop with api v2 locally. If you want to also test atoms locally with platform's example app,
-then proceed to `apps/api/v2/README-PLATFORM.md` instead.
+This setup will allow you to develop with api v2 locally.
 
 1. Install dependencies
 ```bash
@@ -14,7 +13,8 @@ $ yarn install
 $ cd packages/emails && yarn dx
 ```
 4. Setup api v2 environment - make a copy of `apps/api/v2/.env.example` and rename it to `apps/api/v2/.env` - it has almost all the required values setup - ones you need to add will be explained below.
-- Then copy the value of `NEXTAUTH_SECRET` from there to the root `.env` `NEXTAUTH_SECRET`. If you have `NEXTAUTH_SECRET` already in the root `.env` then you can paste that value in `apps/api/v2/.env`.
+- The example file ships no secrets. Generate your own values for `NEXTAUTH_SECRET` and `JWT_SECRET` (`openssl rand -base64 32`) and for `CALENDSO_ENCRYPTION_KEY` and `CALCOM_SERVICE_ACCOUNT_ENCRYPTION_KEY` (`openssl rand -base64 24`). Never use values copied from documentation or from a repository.
+- `NEXTAUTH_SECRET` and `CALENDSO_ENCRYPTION_KEY` have to be the same as in the root `.env`: if you already have them there, paste those values into `apps/api/v2/.env`.
 ```
 Note: make sure that the value of `NEXTAUTH_SECRET` is the same in both the root `.env` and in the api v2 `.env`.
 ```

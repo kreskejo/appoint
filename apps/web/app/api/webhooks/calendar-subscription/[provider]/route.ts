@@ -46,6 +46,18 @@ async function postHandler(request: NextRequest, ctx: { params: Promise<Params> 
     return NextResponse.json({ message: "Unsupported provider" }, { status: 400 });
   }
 
+  // Microsoft Graph checks a new subscription by sending ?validationToken=...; the answer is the
+  // token as plain text. That request is not a notification and must not be processed as one.
+  if (providerFromParams === "office365_calendar") {
+    const validationToken = request.nextUrl?.searchParams.get("validationToken");
+    if (validationToken) {
+      return new Response(validationToken.slice(0, 2048), {
+        status: 200,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" },
+      });
+    }
+  }
+
   try {
     // instantiate dependencies
     const bookingRepository = new BookingRepository(prisma);

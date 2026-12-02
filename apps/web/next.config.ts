@@ -4,6 +4,7 @@ import type { NextConfig } from "next";
 import type { RouteHas } from "next/dist/lib/load-custom-routes";
 import { withAxiom } from "next-axiom";
 import i18nConfig from "@calcom/i18n/next-i18next.config";
+import { getFramingHeaders } from "./framingHeaders";
 import packageJson from "./package.json";
 import {
   nextJsOrgRewriteConfig,
@@ -237,6 +238,8 @@ const nextConfig = (phase: string): NextConfig => {
       optimizePackageImports: ["@calcom/ui"],
     },
     productionBrowserSourceMaps: true,
+    // Static generation of the onboarding pages takes longer than the 60 s default on a small build machine.
+    staticPageGenerationTimeout: 300,
     transpilePackages: [
       "@calcom/app-store",
       "@calcom/dayjs",
@@ -347,10 +350,6 @@ const nextConfig = (phase: string): NextConfig => {
           destination: `${process.env.NEXT_PUBLIC_WEBAPP_URL}/icons/sprite.svg`,
         },
         {
-          source: "/_proxy/dub/track/:path",
-          destination: "https://api.dub.co/track/:path",
-        },
-        {
           source: "/:user/avatar.png",
           destination: "/api/user/avatar?username=:user",
         },
@@ -399,6 +398,8 @@ const nextConfig = (phase: string): NextConfig => {
             },
           ],
         },
+        // The signed-in area may only be framed by the app itself. Booking pages stay frameable (embeds).
+        ...getFramingHeaders(),
         {
           source: "/:path*",
           headers: [
@@ -517,7 +518,7 @@ const nextConfig = (phase: string): NextConfig => {
         },
         {
           source: "/auth/new",
-          destination: process.env.NEXT_PUBLIC_WEBAPP_URL || "https://app.cal.com",
+          destination: process.env.NEXT_PUBLIC_WEBAPP_URL || "http://localhost:3000",
           permanent: true,
         },
         {

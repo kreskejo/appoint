@@ -74,10 +74,12 @@ export class BotDetectionService {
       isBot: verification.isBot,
       isHuman: verification.isHuman,
       isVerifiedBot: verification.isVerifiedBot,
-      verifiedBotName: verification.verifiedBotName,
-      verifiedBotCategory: verification.verifiedBotCategory,
+      // Only the full verification result carries these; the shortened ones leave them out.
+      verifiedBotName: "verifiedBotName" in verification ? verification.verifiedBotName : undefined,
+      verifiedBotCategory: "verifiedBotCategory" in verification ? verification.verifiedBotCategory : undefined,
       bypassed: verification.bypassed,
-      classificationReason: verification.classificationReason,
+      classificationReason:
+        "classificationReason" in verification ? verification.classificationReason : undefined,
       teamId: eventType.teamId,
       eventTypeId,
     };

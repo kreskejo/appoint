@@ -1,6 +1,6 @@
 import type { TGetTranscriptAccessLink } from "@calcom/app-store/dailyvideo/zod";
 import type { TimeUnit, WebhookTriggerEvents } from "@calcom/prisma/enums";
-import type { CalendarEvent, ConferenceData, Person } from "@calcom/types/Calendar";
+import type { CalendarEvent, Person } from "@calcom/types/Calendar";
 import type { WebhookVersion } from "../interface/IWebhookRepository";
 
 export interface BaseEventDTO {
@@ -341,50 +341,6 @@ export type WebhookEventDTO =
   | MeetingEndedDTO
   | AfterHostsNoShowDTO
   | AfterGuestsNoShowDTO;
-
-// Service layer interfaces
-export interface WebhookTriggerArgs {
-  trigger: WebhookTriggerEvents;
-  evt: CalendarEvent;
-  booking: {
-    id: number;
-    eventTypeId: number | null;
-    userId: number | null;
-    startTime?: Date;
-    smsReminderNumber?: string | null;
-  };
-  eventType: {
-    id: number;
-    title: string;
-    description: string | null;
-    requiresConfirmation: boolean;
-    price: number;
-    currency: string;
-    length: number;
-    teamId?: number | null;
-  } | null;
-  teamId?: number | null;
-  orgId?: number | null;
-  platformClientId?: string;
-  isDryRun?: boolean;
-  status?: "ACCEPTED" | "PENDING";
-  metadata?: Record<string, unknown>;
-  platformParams?: {
-    platformClientId?: string;
-    platformRescheduleUrl?: string;
-    platformCancelUrl?: string;
-    platformBookingUrl?: string;
-  };
-  cancelledBy?: string;
-  cancellationReason?: string;
-  rescheduleId?: number;
-  rescheduleUid?: string;
-  rescheduleStartTime?: string;
-  rescheduleEndTime?: string;
-  rescheduledBy?: string;
-  paymentId?: number;
-  paymentData?: Record<string, unknown>;
-}
 
 /**
  * Full webhook entity - used for CRUD operations and UI display

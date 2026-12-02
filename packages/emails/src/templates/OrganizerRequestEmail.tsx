@@ -1,21 +1,29 @@
 import { WEBAPP_URL } from "@calcom/lib/constants";
-import { symmetricEncrypt } from "@calcom/lib/crypto";
+import {
+  type BookingLinkAction,
+  createBookingLinkToken,
+  getBookingLinkExpiry,
+} from "@calcom/lib/bookingLinkToken";
 
 import { CallToAction, Separator, CallToActionTable } from "../components";
 import { OrganizerScheduledEmail } from "./OrganizerScheduledEmail";
 
 export const OrganizerRequestEmail = (props: React.ComponentProps<typeof OrganizerScheduledEmail>) => {
-  const seedData = {
-    bookingUid: props.calEvent.uid,
-    userId: props.calEvent.organizer.id,
-    platformClientId: props.calEvent.platformClientId,
-    platformRescheduleUrl: props.calEvent.platformRescheduleUrl,
-    platformCancelUrl: props.calEvent.platformCancelUrl,
-    platformBookingUrl: props.calEvent.platformBookingUrl,
+  // One token per action: each is authenticated, bound to this booking and action, and expires. The
+  // platform URLs are not part of it; /api/link reads them from the OAuth client's record.
+  const expiresAt = getBookingLinkExpiry(props.calEvent.endTime);
+  const actionHref = (action: BookingLinkAction) => {
+    const token = createBookingLinkToken({
+      action,
+      bookingUid: props.calEvent.uid ?? "",
+      userId: Number(props.calEvent.organizer.id),
+      expiresAt,
+      platformClientId: props.calEvent.platformClientId,
+      key: process.env.CALENDSO_ENCRYPTION_KEY || "",
+    });
+    //TODO: We should switch to using org domain if available
+    return `${WEBAPP_URL}/api/link/?token=${encodeURIComponent(token)}&action=${action}`;
   };
-  const token = symmetricEncrypt(JSON.stringify(seedData), process.env.CALENDSO_ENCRYPTION_KEY || "");
-  //TODO: We should switch to using org domain if available
-  const actionHref = `${WEBAPP_URL}/api/link/?token=${encodeURIComponent(token)}`;
   return (
     <OrganizerScheduledEmail
       title={
@@ -30,13 +38,13 @@ export const OrganizerRequestEmail = (props: React.ComponentProps<typeof Organiz
         <CallToActionTable>
           <CallToAction
             label={props.calEvent.organizer.language.translate("confirm")}
-            href={`${actionHref}&action=accept`}
+            href={actionHref("accept")}
             startIconName="confirmIcon"
           />
           <Separator />
           <CallToAction
             label={props.calEvent.organizer.language.translate("reject")}
-            href={`${actionHref}&action=reject`}
+            href={actionHref("reject")}
             startIconName="rejectIcon"
             secondary
           />

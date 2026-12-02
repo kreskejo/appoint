@@ -1,7 +1,10 @@
 {
   "extends": "@calcom/tsconfig/base.json",
   "compilerOptions": {
-    "target": "ES5",
+    // These packages are compiled to CommonJS for the API. The shared base is set up for bundlers.
+    "module": "commonjs",
+    "moduleResolution": "bundler",
+    "target": "ES2021",
     "resolveJsonModule": true,
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,

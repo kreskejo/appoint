@@ -8,9 +8,12 @@ import path from "node:path";
 import { APP_NAME, WEBAPP_URL } from "@calcom/lib/constants";
 import { serverConfig } from "@calcom/lib/serverConfig";
 
-const transporter = nodemailer.createTransport<TransportOptions>({
+// nodemailer >= 10 ships its own types; the old generic/cast no longer type-checks. Cast only —
+// runtime unchanged (the email provider is disabled anyway, see signIn callback in next-auth-options.ts).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const transporter = nodemailer.createTransport({
   ...(serverConfig.transport as TransportOptions),
-} as TransportOptions);
+} as any);
 
 const sendVerificationRequest = async ({
   identifier,

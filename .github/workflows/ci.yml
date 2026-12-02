@@ -1,0 +1,280 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dco:
+    name: Sign-off (DCO)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Every commit carries a Signed-off-by line
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/check-dco.sh "$BASE" "$HEAD"
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - name: Report all vulnerabilities
+        run: yarn npm audit --all --recursive || true
+      # Pins in "resolutions" are keyed by the version a package asks for. When an update changes that
+      # version the pin no longer applies and the old advisory is back without anyone noticing, so every
+      # advisory rated high or critical fails the build.
+      # Ignored: 1243066 (GHSA-mrhx-c7xc-m3w5, zod below 4.6.6). It comes with packages that need zod 3,
+      # for which no fixed release exists; see "Known gaps" in PATCHES.md. Remove the entry once they moved.
+      - name: Fail on high and critical vulnerabilities
+        run: yarn npm audit --all --recursive --severity high --ignore 1243066
+
+  docker-install:
+    name: Docker image, install stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # Builds the image up to and including `yarn install`, from a clean checkout and without a `.env`,
+      # as the real image build does. A dependency update broke exactly this twice without any other job
+      # noticing. The rest of the image (the web build) needs more disk than a standard runner has.
+      # Even this stage does not fit next to the tools a runner comes with, none of which the job uses.
+      - name: Make room on the runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Build the deps stage
+        run: docker build --target deps -t appoint-deps:ci .
+
+  sbom:
+    name: Software bill of materials
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      # The tool reads licences from the installed packages, so they have to be there. Nothing is built.
+      - run: yarn install --immutable --mode=skip-build
+      # One list per deployable: the tool describes the workspace it runs in with everything that
+      # workspace pulls in, the packages of this repository included. From the root it would only see the
+      # root's own tooling. The lists are CycloneDX 1.6 in JSON and include the development dependencies,
+      # because the image installs them too.
+      - name: Web app
+        run: yarn dlx -q @cyclonedx/yarn-plugin-cyclonedx@3.4.0 --output-reproducible --output-file "$GITHUB_WORKSPACE/sbom-web.cdx.json"
+        working-directory: apps/web
+      - name: API
+        run: yarn dlx -q @cyclonedx/yarn-plugin-cyclonedx@3.4.0 --output-reproducible --output-file "$GITHUB_WORKSPACE/sbom-api.cdx.json"
+        working-directory: apps/api/v2
+      - name: Refuse an empty list
+        run: |
+          for f in sbom-web.cdx.json sbom-api.cdx.json; do
+            n=$(node -e 'console.log(require(process.argv[1]).components.length)' "$GITHUB_WORKSPACE/$f")
+            echo "$f: $n components"
+            test "$n" -gt 1000
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sbom
+          path: sbom-*.cdx.json
+          retention-days: 90
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: yarn install --immutable
+      - run: yarn lint
+
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: yarn install --immutable
+      - run: yarn prisma generate
+      - run: TZ=UTC yarn test --maxWorkers=2
+
+  typecheck:
+    name: Type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: yarn install --immutable
+      - run: yarn prisma generate
+      # The unit tests do not type-check, so this is the only place a type error is caught.
+      - name: Type check the server routers
+        run: yarn tsc --project tsconfig.server.json
+        working-directory: packages/trpc
+      - name: Type check the web app
+        run: yarn tsc --noEmit
+        working-directory: apps/web
+      # The package has no TypeScript of its own, so it takes the compiler of the repository (-T).
+      - name: Type check the integrations
+        run: yarn run -T tsc --noEmit
+        working-directory: packages/app-store
+
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: calendso
+        ports:
+          - 5450:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mailhog:
+        image: mailhog/mailhog:latest
+        ports:
+          - 1025:1025
+          - 8025:8025
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
+      DATABASE_URL: postgresql://postgres:@localhost:5450/calendso
+      DATABASE_DIRECT_URL: postgresql://postgres:@localhost:5450/calendso
+      NEXT_PUBLIC_WEBAPP_URL: http://localhost:3000
+      NEXTAUTH_URL: http://localhost:3000
+      # Throwaway values for the test instance of this job only.
+      NEXTAUTH_SECRET: ci-only-nextauth-secret-not-used-anywhere-else
+      # Exactly 32 characters: the key is used as an AES-256 key as it is.
+      CALENDSO_ENCRYPTION_KEY: ci-only-encryption-key-012345678
+      EMAIL_FROM: notifications@example.com
+      EMAIL_SERVER_HOST: localhost
+      EMAIL_SERVER_PORT: 1025
+      NEXT_PUBLIC_IS_E2E: 1
+      E2E_TEST_MAILHOG_ENABLED: 1
+      PLAYWRIGHT_HEADLESS: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: yarn install --immutable
+      - name: Write the environment file the app and the tests read
+        run: |
+          cp .env.example .env
+          {
+            echo "DATABASE_URL=$DATABASE_URL"
+            echo "DATABASE_DIRECT_URL=$DATABASE_DIRECT_URL"
+            echo "NEXTAUTH_SECRET=$NEXTAUTH_SECRET"
+            echo "CALENDSO_ENCRYPTION_KEY=$CALENDSO_ENCRYPTION_KEY"
+            echo "NEXT_PUBLIC_IS_E2E=1"
+            echo "E2E_TEST_MAILHOG_ENABLED=1"
+          } >> .env
+      - run: yarn playwright install --with-deps chromium
+      - run: yarn workspace @calcom/prisma db-deploy
+      - run: yarn db-seed
+      - run: yarn build
+      # CI=true gives every test two retries, which absorbs the few tests that depend on timing.
+      - run: yarn playwright test --project=@calcom/web --max-failures=0
+      - name: Keep the report when a test failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: test-results/reports
+          retention-days: 7
+
+  api:
+    name: API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: calendso
+        ports:
+          - 5450:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    env:
+      DATABASE_URL: postgresql://postgres:@localhost:5450/calendso
+      DATABASE_DIRECT_URL: postgresql://postgres:@localhost:5450/calendso
+      DATABASE_READ_URL: postgresql://postgres:@localhost:5450/calendso
+      DATABASE_WRITE_URL: postgresql://postgres:@localhost:5450/calendso
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: yarn install --immutable
+      - run: yarn workspace @calcom/prisma db-deploy
+      - run: yarn db-seed
+      - name: Integration tests against the database
+        run: VITEST_MODE=integration yarn vitest run
+      # Builds the platform libraries the API imports. This step also proves the API can be built at all.
+      - run: yarn workspace @calcom/api-v2 dev:build
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - name: Unit tests
+        run: yarn jest
+        working-directory: apps/api/v2
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - name: End-to-end tests
+        run: yarn jest --ci --forceExit --config ./jest-e2e.ts --maxWorkers=4
+        working-directory: apps/api/v2
+        env:
+          NODE_OPTIONS: --max_old_space_size=8192 --experimental-vm-modules

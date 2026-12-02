@@ -68,16 +68,17 @@ export const LargeCalendar = ({ extraDays }: { extraDays: number }) => {
 
     const calendarEvents = busyEvents?.busy.map((event, idx) => {
       // Only our own "busy_time.*" titles are translation keys, booking and calendar event titles are shown as is
-      const title = event.title?.startsWith("busy_time.") ? t(event.title) : event.title;
+      const rawTitle = "title" in event ? event.title : undefined;
+      const source = "source" in event ? event.source : undefined;
+      const title = rawTitle?.startsWith("busy_time.") ? t(rawTitle) : rawTitle;
       return {
         id: idx,
         title: title || t("busy_time.busy"),
         start: new Date(event.start),
         end: new Date(event.end),
-        source: event.source,
+        source,
         options: {
-          color:
-            event.source && calendarToColorMap[event.source] ? calendarToColorMap[event.source] : undefined,
+          color: source && calendarToColorMap[source] ? calendarToColorMap[source] : undefined,
           status: BookingStatus.ACCEPTED,
           "data-test-id": "troubleshooter-busy-event",
         },

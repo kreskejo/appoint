@@ -1,4 +1,5 @@
 import { isApiKey } from "@/lib/api-key";
+import { AuthMethods } from "@/lib/enums/auth-methods";
 import { Permissions } from "@/modules/auth/decorators/permissions/permissions.decorator";
 import { OAuthClientRepository } from "@/modules/oauth-clients/oauth-client.repository";
 import { OAuthClientsOutputService } from "@/modules/oauth-clients/services/oauth-clients/oauth-clients-output.service";
@@ -33,15 +34,37 @@ export class PermissionsGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest();
     const bearerToken = request.get("Authorization")?.replace("Bearer ", "");
-    const nextAuthSecret = this.config.get("next.authSecret", { infer: true });
-    const nextAuthToken = await getToken({ req: request, secret: nextAuthSecret });
     const oAuthClientId = request.params?.clientId || request.get(X_CAL_CLIENT_ID);
-    const apiKey = bearerToken && isApiKey(bearerToken, this.config.get("api.apiKeyPrefix") ?? "cal_");
-    const isThirdPartyBearerToken = bearerToken && this.getDecodedThirdPartyAccessToken(bearerToken);
 
     // only check permissions for accessTokens attached to platform oAuth Client or platform oAuth credentials, not for next token or api key or third party oauth client
-    if (nextAuthToken || apiKey || isThirdPartyBearerToken) {
-      return true;
+    //
+    // What the request was authenticated with is recorded by the auth strategy. The guard used to look
+    // at the request itself, and a session cookie of any account, sent along with a managed user's
+    // access token, switched the check off although the token was what authenticated the request.
+    const authMethod: AuthMethods | undefined = request.authMethod;
+    if (authMethod) {
+      if (
+        authMethod === AuthMethods["NEXT_AUTH"] ||
+        authMethod === AuthMethods["API_KEY"] ||
+        authMethod === AuthMethods["THIRD_PARTY_ACCESS_TOKEN"]
+      ) {
+        return true;
+      }
+    } else {
+      // No auth guard ran before this one (or the request is anonymous on an optional-auth route).
+      // A bearer token decides on its own; the session cookie only counts when there is no bearer.
+      const apiKey = bearerToken && isApiKey(bearerToken, this.config.get("api.apiKeyPrefix") ?? "cal_");
+      const isThirdPartyBearerToken = bearerToken && this.getDecodedThirdPartyAccessToken(bearerToken);
+      if (apiKey || isThirdPartyBearerToken) {
+        return true;
+      }
+      if (!bearerToken) {
+        const nextAuthSecret = this.config.get("next.authSecret", { infer: true });
+        const nextAuthToken = await getToken({ req: request, secret: nextAuthSecret });
+        if (nextAuthToken) {
+          return true;
+        }
+      }
     }
 
     if (!bearerToken && !oAuthClientId) {
@@ -76,9 +99,7 @@ export class PermissionsGuard implements CanActivate {
   ): Promise<Pick<PlatformOAuthClient, "id" | "permissions">> {
     const oAuthClient = await this.tokensRepository.getAccessTokenClient(accessToken);
     if (!oAuthClient) {
-      throw new ForbiddenException(
-        `PermissionsGuard - no oAuth client found for access token=${accessToken}`
-      );
+      throw new ForbiddenException("PermissionsGuard - no oAuth client found for the access token");
     }
     return oAuthClient;
   }

@@ -1,5 +1,6 @@
+import { productName as APP_NAME } from "@calcom/i18n/brand";
 import type { TFunction } from "i18next";
-import short from "short-uuid";
+import { createTranslator } from "short-uuid";
 
 import getLabelValueMapFromResponses from "@calcom/lib/bookings/getLabelValueMapFromResponses";
 import { Prisma } from "@calcom/prisma/client";
@@ -22,7 +23,7 @@ import {
   buildStandardRescheduleLink,
 } from "./LinkBuilder";
 
-const translator = short();
+const translator = createTranslator();
 
 // The odd indentation in this file is necessary because otherwise the leading tabs will be applied into the event description.
 
@@ -154,7 +155,9 @@ const htmlToPlainText = (html: string): string => {
   return (
     html
       // Convert links to markdown-style format: [text](url)
-      .replace(/<a\s+(?:[^>]*?\s+)?href="([^"]*)"[^>]*>([^<]*)<\/a>/gi, (_, url, text) => {
+      // Every part of the pattern stops at the next "<" or ">", so a match attempt never looks further than
+      // one tag. (The earlier pattern had three overlapping whitespace loops and was cubic on "<a" + blanks.)
+      .replace(/<a(?=\s)[^<>]*?\shref="([^"<>]*)"[^<>]*>([^<]*)<\/a>/gi, (_, url, text) => {
         // If link text is the same as URL, just show the URL
         if (text === url || !text.trim()) {
           return url;
@@ -201,7 +204,7 @@ export const getProviderName = (location?: string | null): string => {
   if (location && location.includes("integrations:")) {
     let locationName = location.split(":")[1];
     if (locationName === "daily") {
-      locationName = "Cal Video";
+      locationName = `${APP_NAME} Video`;
     }
     return locationName[0].toUpperCase() + locationName.slice(1);
   }
@@ -216,7 +219,7 @@ export const getUid = (uid?: string | null): string => {
   // If uid is provided, return it. Otherwise generate a random short UUID as fallback.
   // Note: The original implementation used JSON.stringify(calEvent) for deterministic fallback,
   // but with narrow inputs we can't do that. In practice, uid should always be set.
-  return uid ?? translator.new();
+  return uid ?? translator.generate();
 };
 
 const getSeatReferenceId = (attendeeSeatId?: string): string => {

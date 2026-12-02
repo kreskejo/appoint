@@ -3,11 +3,35 @@ import { createNextApiHandler as _createNextApiHandler } from "@trpc/server/adap
 
 import { createContext as createTrpcContext } from "./createContext";
 import { onErrorHandler } from "./onErrorHandler";
+import { getRequestRejection } from "./requestGuard";
 
 /**
  * Creates an API handler executed by Next.js.
  */
 export function createNextApiHandler(router: AnyRouter, isPublic = false, namespace = "") {
+  const trpcHandler = createTrpcHandler(router, isPublic, namespace);
+
+  const handler: typeof trpcHandler = async (req, res) => {
+    const rejection = getRequestRejection(req);
+    if (rejection) {
+      // Same envelope as a tRPC error, so the web client surfaces the message
+      const error = {
+        json: {
+          message: rejection.message,
+          code: -32600,
+          data: { code: rejection.code, httpStatus: rejection.httpStatus },
+        },
+      };
+      res.status(rejection.httpStatus).json("batch" in req.query ? [{ error }] : { error });
+      return;
+    }
+    return trpcHandler(req, res);
+  };
+
+  return handler;
+}
+
+function createTrpcHandler(router: AnyRouter, isPublic: boolean, namespace: string) {
   return _createNextApiHandler({
     router,
     /**

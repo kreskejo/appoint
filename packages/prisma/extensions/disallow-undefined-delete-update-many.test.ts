@@ -10,7 +10,7 @@ describe("Disallow undefined delete/update many", () => {
       },
     };
 
-    expect(() => checkUndefinedInValue(where)).toThrowError(
+    expect(() => checkUndefinedInValue(where)).toThrow(
       'The "in" value for the field "id" cannot be undefined.'
     );
   });
@@ -20,7 +20,7 @@ describe("Disallow undefined delete/update many", () => {
       from: undefined,
     };
 
-    expect(() => checkUndefinedInValue(where)).toThrowError(
+    expect(() => checkUndefinedInValue(where)).toThrow(
       'The value for the field "from" cannot be undefined.'
     );
   });
@@ -54,7 +54,7 @@ describe("Disallow undefined delete/update many", () => {
       },
     };
 
-    expect(() => checkUndefinedInValue(where)).toThrowError(
+    expect(() => checkUndefinedInValue(where)).toThrow(
       'The "in" value for the field "id" cannot be undefined.'
     );
   });

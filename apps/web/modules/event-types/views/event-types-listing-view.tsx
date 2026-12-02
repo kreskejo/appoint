@@ -1,5 +1,6 @@
 "use client";
 
+import type { JSX } from "react";
 import { Dialog } from "@calcom/features/components/controlled-dialog";
 import { APP_NAME } from "@calcom/lib/constants";
 import { extractHostTimezone, filterActiveLinks } from "@calcom/lib/hashedLinksUtils";
@@ -49,6 +50,7 @@ import { DuplicateDialog } from "@calcom/web/modules/event-types/components/Dupl
 import { InfiniteSkeletonLoader } from "@calcom/web/modules/event-types/components/SkeletonLoader";
 import { SearchIcon } from "@coss/ui/icons";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
+import { getSafeSignupRedirectUrl } from "@lib/signup/getSafeSignupRedirectUrl";
 import { TRPCClientError } from "@trpc/client";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -1054,7 +1056,8 @@ const EventTypesPage = ({ userEventGroupsData, user }: Props) => {
      * During signup, if the account already exists, we redirect the user to /event-types instead of onboarding.
      * Adding this redirection logic here as well to ensure the user is redirected to the correct redirectUrl.
      */
-    const redirectUrl = localStorage.getItem("onBoardingRedirect");
+    // Stored at signup from the `redirect` query parameter; only follow it if it stays on this instance
+    const redirectUrl = getSafeSignupRedirectUrl(localStorage.getItem("onBoardingRedirect"));
     localStorage.removeItem("onBoardingRedirect");
     if (redirectUrl) {
       router.push(redirectUrl);

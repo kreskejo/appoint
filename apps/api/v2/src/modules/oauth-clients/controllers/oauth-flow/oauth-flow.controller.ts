@@ -9,6 +9,7 @@ import {
   Param,
   Post,
   Response,
+  UnauthorizedException,
   UseGuards,
 } from "@nestjs/common";
 import {
@@ -20,6 +21,7 @@ import {
 import { Response as ExpressResponse } from "express";
 import { API_VERSIONS_VALUES } from "@/lib/api-versions";
 import { isOriginAllowed } from "@/lib/is-origin-allowed/is-origin-allowed";
+import { ApiAuthGuardOnlyAllow } from "@/modules/auth/decorators/api-auth-guard-only-allow.decorator";
 import { GetUser } from "@/modules/auth/decorators/get-user/get-user.decorator";
 import { ApiAuthGuard } from "@/modules/auth/guards/api-auth/api-auth.guard";
 import { NextAuthGuard } from "@/modules/auth/guards/next-auth/next-auth.guard";
@@ -88,7 +90,7 @@ export class OAuthFlowController {
     @Param("clientId") clientId: string,
     @Body() body: ExchangeAuthorizationCodeInput
   ): Promise<KeysResponseDto> {
-    const authorizeEndpointCode = authorization.replace("Bearer ", "").trim();
+    const authorizeEndpointCode = (authorization ?? "").replace("Bearer ", "").trim();
     if (!authorizeEndpointCode) {
       throw new BadRequestException("Missing 'Bearer' Authorization header.");
     }
@@ -107,6 +109,8 @@ export class OAuthFlowController {
 
   @Post("/refresh")
   @HttpCode(HttpStatus.OK)
+  // The client secret is the credential of this route; an API key or a session of anybody is not.
+  @ApiAuthGuardOnlyAllow(["OAUTH_CLIENT_CREDENTIALS"])
   @UseGuards(ApiAuthGuard)
   @DocsTags("Deprecated: Platform / Managed Users")
   @DocsHeader({
@@ -124,6 +128,10 @@ export class OAuthFlowController {
     @Headers(X_CAL_SECRET_KEY) secretKey: string,
     @Body() body: RefreshTokenInput
   ): Promise<KeysResponseDto> {
+    if (typeof secretKey !== "string" || !secretKey) {
+      throw new UnauthorizedException(`Missing '${X_CAL_SECRET_KEY}' header.`);
+    }
+
     const tokens = await this.oAuthFlowService.refreshToken(clientId, secretKey, body.refreshToken);
 
     return {

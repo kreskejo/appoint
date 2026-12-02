@@ -25,7 +25,7 @@ vi.mock("@calcom/prisma", async (importOriginal) => {
     ...actual,
     default: {
       ...actual.default,
-      payment: { update: vi.fn() },
+      payment: { update: vi.fn(), findUnique: vi.fn() },
       booking: { update: vi.fn() },
       $transaction: vi.fn(),
       profile: { findMany: vi.fn().mockResolvedValue([]) },
@@ -198,6 +198,12 @@ describe("handlePaymentSuccess", () => {
       eventType: mockEventType,
     });
 
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      success: false,
+      appId: "stripe",
+      bookingId: mockBookingId,
+    } as never);
+
     // Mock prisma transaction
     vi.mocked(prisma.$transaction).mockResolvedValue([
       { id: mockPaymentId, externalId: "ext-123" },
@@ -298,5 +304,62 @@ describe("handlePaymentSuccess", () => {
         }),
       })
     );
+  });
+
+  it("does not settle a payment that was created through another payment app (AS-03)", async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      success: false,
+      appId: "mock-payment-app",
+      bookingId: mockBookingId,
+    } as never);
+
+    await expect(
+      handlePaymentSuccess({
+        paymentId: mockPaymentId,
+        appSlug: "alby",
+        bookingId: mockBookingId,
+        traceContext: mockTraceContext,
+      })
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(sendPayload).not.toHaveBeenCalled();
+  });
+
+  it("does not settle a payment of another booking", async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      success: false,
+      appId: "stripe",
+      bookingId: mockBookingId + 1,
+    } as never);
+
+    await expect(
+      handlePaymentSuccess({
+        paymentId: mockPaymentId,
+        appSlug: "stripe",
+        bookingId: mockBookingId,
+        traceContext: mockTraceContext,
+      })
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("processes a repeated notification of a settled payment only once", async () => {
+    vi.mocked(prisma.payment.findUnique).mockResolvedValue({
+      success: true,
+      appId: "stripe",
+      bookingId: mockBookingId,
+    } as never);
+
+    await expect(
+      handlePaymentSuccess({
+        paymentId: mockPaymentId,
+        appSlug: "stripe",
+        bookingId: mockBookingId,
+        traceContext: mockTraceContext,
+      })
+    ).rejects.toMatchObject({ statusCode: 200 });
+    expect(getBooking).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(sendPayload).not.toHaveBeenCalled();
   });
 });

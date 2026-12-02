@@ -1,12 +1,16 @@
-import "../test/__mocks__/windowMatchMedia";
+import { fakeDeviceMatchesMediaQuery } from "../test/__mocks__/windowMatchMedia";
 
-import { describe, it, expect, beforeEach, vi, beforeAll } from "vitest";
+import { afterAll, describe, it, expect, beforeEach, vi, beforeAll } from "vitest";
 
 import {
+  EMBED_DARK_THEME_CLASS,
+  EMBED_LIGHT_THEME_CLASS,
   EMBED_MODAL_IFRAME_SLOT_STALE_TIME,
   EMBED_MODAL_IFRAME_FORCE_RELOAD_THRESHOLD_MS,
   EMBED_MODAL_PRERENDER_PREVENT_THRESHOLD_MS,
 } from "./constants";
+import type { EmbedThemeConfig } from "./types";
+import { getColorSchemeDarkQuery } from "./ui-utils";
 
 vi.mock("./tailwindCss", () => ({
   default: "mockedTailwindCss",
@@ -136,6 +140,8 @@ describe("Cal", () => {
     });
   }
 
+  const timersOfEmbed: ReturnType<typeof setInterval>[] = [];
+
   beforeAll(async () => {
     vi.stubEnv("EMBED_PUBLIC_WEBAPP_URL", "https://app.cal.com");
     // Mock window.Cal
@@ -149,7 +155,23 @@ describe("Cal", () => {
     });
 
     // Import dynamicall so that we could mock/override certain things before loading the embed.ts as it has side effects
-    CalClass = (await import("./embed")).Cal;
+    // One of them is a timer that reads `document` every 50 ms for good. It is collected here and
+    // stopped after the tests: it kept firing once this file's document was gone and failed the run.
+    const setIntervalOfNode = globalThis.setInterval;
+    globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => {
+      const timer = setIntervalOfNode(...args);
+      timersOfEmbed.push(timer);
+      return timer;
+    }) as typeof setInterval;
+    try {
+      CalClass = (await import("./embed")).Cal;
+    } finally {
+      globalThis.setInterval = setIntervalOfNode;
+    }
+  });
+
+  afterAll(() => {
+    timersOfEmbed.forEach((timer) => clearInterval(timer));
   });
 
   beforeEach(() => {
@@ -162,6 +184,100 @@ describe("Cal", () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe("modal theme updates", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    async function openReusableModal(theme: EmbedThemeConfig) {
+      const { Cal } = await import("./embed");
+      const cal = new Cal("modal-theme", []);
+      const args = { calLink: "john-doe/meeting", config: { theme } };
+      await cal.api.modal({ ...args, __prerender: true });
+      await cal.api.modal(args);
+      const modal = document.querySelector("cal-modal-box");
+      const iframe = cal.iframe;
+      if (!modal || !iframe?.contentWindow) {
+        throw new Error("Expected a modal with an iframe");
+      }
+      modal.setAttribute("state", "loaded");
+      cal.iframeReady = true;
+      return { cal, modal, iframe, args };
+    }
+
+    it.each([
+      { initial: "light", next: "dark" },
+      { initial: "dark", next: "light" },
+    ] as const)("applies $initial → $next UI changes while closed without reloading", async ({ initial, next }) => {
+      const { cal, modal, iframe, args } = await openReusableModal(initial);
+      const initialClass = initial === "dark" ? EMBED_DARK_THEME_CLASS : EMBED_LIGHT_THEME_CLASS;
+      const nextClass = next === "dark" ? EMBED_DARK_THEME_CLASS : EMBED_LIGHT_THEME_CLASS;
+      expect(modal.classList.contains(initialClass)).toBe(true);
+      expect(modal.shadowRoot?.querySelector("#skeleton-container")?.classList.contains(initial)).toBe(true);
+      const originalSrc = iframe.src;
+      const iframeWindow = iframe.contentWindow;
+      if (!iframeWindow) throw new Error("Expected an iframe window");
+      const postMessage = vi.spyOn(iframeWindow, "postMessage");
+      const addListener = vi.spyOn(getColorSchemeDarkQuery(), "addEventListener");
+
+      for (let cycle = 0; cycle < 3; cycle++) {
+        cal.api.closeModal();
+        cal.api.ui({ theme: next });
+        await cal.api.modal(args);
+        expect(modal.classList.contains(nextClass)).toBe(true);
+        expect(modal.classList.contains(initialClass)).toBe(false);
+        expect(modal.shadowRoot?.querySelector("#skeleton-container")?.classList.contains(next)).toBe(true);
+        expect(modal.shadowRoot?.querySelector("#skeleton-container")?.classList.contains(initial)).toBe(false);
+        expect(cal.iframe).toBe(iframe);
+        expect(iframe.src).toBe(originalSrc);
+      }
+      expect(postMessage.mock.calls.filter(([message]) => message.method === "ui")).toHaveLength(3);
+      expect(addListener).not.toHaveBeenCalled();
+    });
+
+    it("updates the host modal when its reopen config changes", async () => {
+      const { cal, modal, iframe, args } = await openReusableModal("light");
+      cal.api.closeModal();
+      await cal.api.modal({ ...args, config: { theme: "dark" } });
+      expect(modal.classList.contains(EMBED_DARK_THEME_CLASS)).toBe(true);
+      expect(modal.shadowRoot?.querySelector("#skeleton-container")?.classList.contains("dark")).toBe(true);
+      expect(cal.iframe).toBe(iframe);
+    });
+
+    it("updates the reopened skeleton when the system theme changes while closed", async () => {
+      const { cal, modal, args } = await openReusableModal("auto");
+      cal.api.closeModal();
+      fakeDeviceMatchesMediaQuery("(prefers-color-scheme: dark)");
+      const change = new Event("change");
+      Object.defineProperty(change, "matches", { value: true });
+      getColorSchemeDarkQuery().dispatchEvent(change);
+      await cal.api.modal(args);
+      expect(modal.classList.contains(EMBED_DARK_THEME_CLASS)).toBe(true);
+      expect(modal.shadowRoot?.querySelector("#skeleton-container")?.classList.contains("dark")).toBe(true);
+    });
+
+    it("preserves an explicit theme and resumes system updates after switching to auto", async () => {
+      const { cal, modal } = await openReusableModal("light");
+      const mediaQuery = getColorSchemeDarkQuery();
+      const change = new Event("change");
+      Object.defineProperty(change, "matches", { value: false });
+      cal.api.closeModal();
+      cal.api.ui({ theme: "dark" });
+      mediaQuery.dispatchEvent(change);
+      expect(modal.classList.contains(EMBED_DARK_THEME_CLASS)).toBe(true);
+
+      cal.api.ui({ theme: "auto" });
+      expect(modal.classList.contains(EMBED_LIGHT_THEME_CLASS)).toBe(true);
+      fakeDeviceMatchesMediaQuery("(prefers-color-scheme: dark)");
+      const darkChange = new Event("change");
+      Object.defineProperty(darkChange, "matches", { value: true });
+      mediaQuery.dispatchEvent(darkChange);
+      expect(modal.classList.contains(EMBED_DARK_THEME_CLASS)).toBe(true);
+      mediaQuery.dispatchEvent(change);
+      expect(modal.classList.contains(EMBED_LIGHT_THEME_CLASS)).toBe(true);
+    });
   });
 
   describe("calInstance.createIframe", () => {
@@ -258,6 +374,27 @@ describe("Cal", () => {
         expect(iframe.src).toContain("email=test%40example.com");
       });
 
+      it("should support number and boolean values in config including 0 and false", () => {
+        const iframe = calInstance.createIframe({
+          calLink: "john-doe/meeting",
+          config: {
+            seats: 0,
+            flag: false,
+            count: 2,
+            enabled: true,
+            list: [0, false, "test"],
+          },
+          calOrigin: null,
+        });
+
+        const url = new URL(iframe.src);
+        expect(url.searchParams.get("seats")).toBe("0");
+        expect(url.searchParams.get("flag")).toBe("false");
+        expect(url.searchParams.get("count")).toBe("2");
+        expect(url.searchParams.get("enabled")).toBe("true");
+        expect(url.searchParams.getAll("list")).toEqual(["0", "false", "test"]);
+      });
+
       it("should set allow='payment' attribute by default to allow Payment Apps to acccept payments", () => {
         const iframe = calInstance.createIframe({
           calLink: "john-doe/meeting",
@@ -322,6 +459,227 @@ describe("Cal", () => {
         expect(iframe.src).not.toContain("param1=value");
         expect(iframe.src).toContain("param2=value");
       });
+    });
+  });
+
+  describe("messages from other windows (audit findings M1, M5)", () => {
+    const calOrigin = "https://app.cal.com";
+
+    function createInlineEmbed(ns: string) {
+      const cal = new CalClass(ns, []);
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      cal.api.inline({ calLink: "user/30min", elementOrSelector: host });
+      const iframeWindow = cal.iframe.contentWindow as Window;
+      return { cal, iframeWindow };
+    }
+
+    function createForeignWindow() {
+      const foreignIframe = document.body.appendChild(document.createElement("iframe"));
+      return foreignIframe.contentWindow as Window;
+    }
+
+    function postFromWindow({
+      source,
+      origin,
+      ns,
+      type,
+      data,
+    }: {
+      source: Window | null;
+      origin: string;
+      ns: string;
+      type: string;
+      data: unknown;
+    }) {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source,
+          origin,
+          data: { originator: "CAL", type, namespace: ns, fullType: `CAL:${ns}:${type}`, data },
+        })
+      );
+    }
+
+    beforeEach(() => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("fires an event that the embed's own iframe sent from the configured origin", () => {
+      const { cal, iframeWindow } = createInlineEmbed("genuine-ns");
+      const callback = vi.fn();
+      cal.api.on({ action: "bookingSuccessfulV2", callback });
+
+      postFromWindow({
+        source: iframeWindow,
+        origin: calOrigin,
+        ns: "genuine-ns",
+        type: "bookingSuccessfulV2",
+        data: { uid: "real" },
+      });
+
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback.mock.calls[0][0].detail.data).toEqual({ uid: "real" });
+    });
+
+    it("ignores a forged booking event from a window that is not the embed's iframe", () => {
+      const { cal } = createInlineEmbed("forged-source-ns");
+      const callback = vi.fn();
+      cal.api.on({ action: "bookingSuccessfulV2", callback });
+      cal.api.on({ action: "bookingSuccessful", callback });
+
+      for (const source of [window, createForeignWindow(), null]) {
+        for (const origin of ["https://evil.example", calOrigin]) {
+          postFromWindow({
+            source,
+            origin,
+            ns: "forged-source-ns",
+            type: "bookingSuccessfulV2",
+            data: { uid: "FORGED-BY-ATTACKER" },
+          });
+          postFromWindow({
+            source,
+            origin,
+            ns: "forged-source-ns",
+            type: "bookingSuccessful",
+            data: { booking: { uid: "FORGED-BY-ATTACKER" }, confirmed: true },
+          });
+        }
+      }
+
+      expect(callback).not.toHaveBeenCalled();
+    });
+
+    it("ignores a message from the embed's iframe when it comes from another origin", () => {
+      const { cal, iframeWindow } = createInlineEmbed("forged-origin-ns");
+      const callback = vi.fn();
+      cal.api.on({ action: "bookingSuccessfulV2", callback });
+
+      for (const origin of ["https://evil.example", "https://app.cal.com.evil.example", "http://app.cal.com", "null"]) {
+        postFromWindow({
+          source: iframeWindow,
+          origin,
+          ns: "forged-origin-ns",
+          type: "bookingSuccessfulV2",
+          data: { uid: "FORGED-BY-ATTACKER" },
+        });
+      }
+
+      expect(callback).not.toHaveBeenCalled();
+    });
+
+    it("ignores forged internal events (linkFailed, __iframeReady, __dimensionChanged)", () => {
+      const { cal } = createInlineEmbed("forged-internal-ns");
+      const foreignWindow = createForeignWindow();
+      const heightBefore = cal.iframe.style.height;
+
+      postFromWindow({
+        source: foreignWindow,
+        origin: "https://evil.example",
+        ns: "forged-internal-ns",
+        type: "linkFailed",
+        data: { code: "Site hacked - call +1 555 0100 to book.", msg: "x", data: { url: "x" } },
+      });
+      postFromWindow({
+        source: foreignWindow,
+        origin: "https://evil.example",
+        ns: "forged-internal-ns",
+        type: "__iframeReady",
+        data: { isPrerendering: false },
+      });
+      postFromWindow({
+        source: foreignWindow,
+        origin: "https://evil.example",
+        ns: "forged-internal-ns",
+        type: "__dimensionChanged",
+        data: { iframeHeight: 99999, iframeWidth: 1, isFirstTime: false },
+      });
+
+      expect(cal.inlineEl.getAttribute("loading")).not.toBe("failed");
+      expect(cal.inlineEl.getAttribute("data-error-code")).toBeNull();
+      expect(cal.iframeReady).toBeFalsy();
+      expect(cal.iframe.style.height).toBe(heightBefore);
+    });
+
+    it("does not throw for messages of unknown or hostile namespaces and shapes", () => {
+      createInlineEmbed("shape-ns");
+      const errors: unknown[] = [];
+      const onError = (e: ErrorEvent) => {
+        errors.push(e.error);
+        e.preventDefault();
+      };
+      window.addEventListener("error", onError);
+      for (const data of [
+        null,
+        "CAL::x",
+        42,
+        { fullType: 1 },
+        { fullType: "CAL:__proto__:linkReady" },
+        { fullType: "CAL:constructor:linkReady" },
+        { fullType: "CAL:no-such-namespace:linkReady" },
+      ]) {
+        window.dispatchEvent(new MessageEvent("message", { source: window, origin: "https://evil.example", data }));
+      }
+      window.removeEventListener("error", onError);
+      expect(errors).toEqual([]);
+    });
+
+    it("sends instructions to the iframe with the booking page's origin as targetOrigin, not '*'", () => {
+      const { cal, iframeWindow } = createInlineEmbed("target-origin-ns");
+      const postMessage = vi.spyOn(iframeWindow, "postMessage");
+      cal.api.ui({ theme: "dark" });
+      expect(postMessage).not.toHaveBeenCalled();
+
+      postFromWindow({
+        source: iframeWindow,
+        origin: calOrigin,
+        ns: "target-origin-ns",
+        type: "__iframeReady",
+        data: { isPrerendering: false },
+      });
+
+      expect(cal.iframeReady).toBe(true);
+      const calls = postMessage.mock.calls as unknown as [{ method: string }, string][];
+      expect(calls.map(([message]) => message.method)).toEqual(["parentKnowsIframeReady", "ui"]);
+      for (const [, targetOrigin] of calls) {
+        expect(targetOrigin).toBe(calOrigin);
+      }
+    });
+
+    it("keeps the default origin when init is given an origin that is not http(s)", () => {
+      const cal = new CalClass("init-js-ns", []);
+      cal.api.init("init-js-ns", { origin: "javascript:alert(document.domain)//" });
+      expect(cal.getCalConfig().calOrigin).toBe(calOrigin);
+
+      cal.api.init("init-js-ns", { calOrigin: "data:text/html,<script>alert(1)</script>" });
+      expect(cal.getCalConfig().calOrigin).toBe(calOrigin);
+
+      cal.api.init("init-js-ns", { origin: "https://booking.example.org" });
+      expect(cal.getCalConfig().calOrigin).toBe("https://booking.example.org");
+    });
+
+    it("never puts a non-http(s) origin into iframe.src", async () => {
+      const cal = new CalClass("iframe-js-ns", []);
+      const payload = "javascript:alert(document.domain)//";
+
+      expect(() => cal.createIframe({ calLink: "user/30min", calOrigin: payload })).toThrow(/http\(s\) URL/);
+      expect(cal.iframe.src).toBe("");
+
+      // Even if the config was tampered with after init
+      cal.__config.calOrigin = payload;
+      const host = document.body.appendChild(document.createElement("div"));
+      expect(() => cal.api.inline({ calLink: "user/30min", elementOrSelector: host })).toThrow();
+      await expect(cal.api.modal({ calLink: "user/30min", calOrigin: payload })).rejects.toThrow();
+      expect(() => cal.api.preload({ calLink: "user/30min" })).toThrow();
+
+      for (const iframe of Array.from(document.querySelectorAll("iframe"))) {
+        expect(iframe.src.startsWith("javascript:")).toBe(false);
+      }
+      expect(document.querySelector("iframe[src]")).toBeNull();
     });
   });
 
@@ -708,42 +1066,6 @@ describe("Cal", () => {
       });
     });
 
-    describe("Reopening a non-prerendered modal", () => {
-      // Reopening a non-prerendered modal is disabled at the moment and instead it creates a new modal
-      it.skip("should reuse the same modal", () => {
-        // Preloaded modal
-        const modalArg = {
-          calLink: "john-doe/meeting",
-          config: {
-            theme: "light",
-            layout: "modern",
-          },
-        };
-
-        calInstance.api.modal(modalArg);
-
-        const prerenderedModalBox = expectCalModalBoxToBeInDocument({
-          state: null,
-          theme: modalArg.config.theme,
-          layout: modalArg.config.layout,
-          pageType: null,
-        });
-
-        const prerenderedModalBoxUid = prerenderedModalBox.getAttribute("uid");
-
-        // Second modal creation with same conditions
-        calInstance.api.modal(modalArg);
-
-        expectCalModalBoxToBeInDocument({
-          state: null,
-          theme: modalArg.config.theme,
-          layout: modalArg.config.layout,
-          pageType: null,
-          uid: prerenderedModalBoxUid,
-        });
-        expect(document.querySelectorAll("cal-modal-box").length).toBe(1);
-      });
-    });
   });
 
   describe("__reloadInitiated behavior - ensures correct bookerViewed vs bookerReloaded event firing", () => {
@@ -823,6 +1145,48 @@ describe("Cal", () => {
       );
       expect(calInstance.doInIframe).not.toHaveBeenCalledWith(
         expect.objectContaining({ method: "__reloadInitiated" })
+      );
+    });
+
+    it("should connect (not noAction) when a number config goes 0 -> 1", async () => {
+      const baseModalArgs = {
+        calLink: "john-doe/meeting",
+        config: { theme: "light", layout: "modern", seats: 0 },
+      };
+
+      // 1. Prerender the modal with seats: 0
+      await calInstance.api.modal({ ...baseModalArgs, __prerender: true });
+      vi.mocked(calInstance.doInIframe).mockClear();
+
+      // 2. Reopen with seats: 1. The falsy 0 must not be dropped and the
+      // change must be detected so the iframe connects with seats=1.
+      await calInstance.api.modal({
+        ...baseModalArgs,
+        config: { ...baseModalArgs.config, seats: 1 },
+      });
+
+      expect(calInstance.doInIframe).toHaveBeenCalledWith(expect.objectContaining({ method: "connect" }));
+    });
+
+    it("should connect (not noAction) when a boolean config goes false -> true", async () => {
+      const baseModalArgs = {
+        calLink: "john-doe/meeting",
+        config: { theme: "light", layout: "modern", flag: false },
+      };
+
+      // 1. Prerender the modal with flag: false
+      await calInstance.api.modal({ ...baseModalArgs, __prerender: true });
+      vi.mocked(calInstance.doInIframe).mockClear();
+
+      // 2. Reopen with flag: true. The falsy false must not be dropped and
+      // the change must be detected so the iframe connects with flag=true.
+      await calInstance.api.modal({
+        ...baseModalArgs,
+        config: { ...baseModalArgs.config, flag: true },
+      });
+
+      expect(calInstance.doInIframe).toHaveBeenCalledWith(
+        expect.objectContaining({ method: "connect" })
       );
     });
 
@@ -942,6 +1306,30 @@ describe("Cal", () => {
           ...baseArgs.stateData,
           embedConfig: { param: 1 },
           previousEmbedConfig: { param: { a: 1 } },
+        },
+      });
+      expect(result).toBe("connect");
+    });
+
+    it("should return connect when a number config goes 0 -> 1", () => {
+      const result = calInstance.getNextActionForModal({
+        ...baseArgs,
+        stateData: {
+          ...baseArgs.stateData,
+          embedConfig: { seats: 1 },
+          previousEmbedConfig: { seats: 0 },
+        },
+      });
+      expect(result).toBe("connect");
+    });
+
+    it("should return connect when a boolean config goes false -> true", () => {
+      const result = calInstance.getNextActionForModal({
+        ...baseArgs,
+        stateData: {
+          ...baseArgs.stateData,
+          embedConfig: { flag: true },
+          previousEmbedConfig: { flag: false },
         },
       });
       expect(result).toBe("connect");

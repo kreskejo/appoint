@@ -7,7 +7,7 @@ import { z } from "zod";
 const baseWebhookTaskSchema = z.object({
   operationId: z.string(),
   timestamp: z.string(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 /**
@@ -112,7 +112,6 @@ export const webhookTaskPayloadSchema = z.discriminatedUnion("triggerEvent", [
  */
 export type BookingWebhookTaskPayload = z.infer<typeof bookingWebhookTaskPayloadSchema>;
 export type PaymentWebhookTaskPayload = z.infer<typeof paymentWebhookTaskPayloadSchema>;
-export type FormWebhookTaskPayload = z.infer<typeof formWebhookTaskPayloadSchema>;
 export type RecordingWebhookTaskPayload = z.infer<typeof recordingWebhookTaskPayloadSchema>;
 export type OOOWebhookTaskPayload = z.infer<typeof oooWebhookTaskPayloadSchema>;
 

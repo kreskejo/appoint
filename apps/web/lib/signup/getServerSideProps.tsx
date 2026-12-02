@@ -9,6 +9,7 @@ import { teamMetadataSchema } from "@calcom/prisma/zod-utils";
 import { IS_GOOGLE_LOGIN_ENABLED } from "@server/lib/constants";
 import type { GetServerSidePropsContext } from "next";
 import { z } from "zod";
+import { getSafeSignupRedirectUrl } from "./getSafeSignupRedirectUrl";
 
 const checkValidEmail = (email: string) => emailSchema.safeParse(email).success;
 
@@ -29,16 +30,8 @@ export const getServerSideProps = async (ctx: GetServerSidePropsContext) => {
   const onboardingV3Enabled = await featuresRepository.checkIfFeatureIsEnabledGlobally("onboarding-v3");
 
   const token = z.string().optional().parse(ctx.query.token);
-  const redirectUrlData = z
-    .string()
-    .refine((value) => value.startsWith(WEBAPP_URL), {
-      params: (value: string) => ({ value }),
-      message: "Redirect URL must start with 'cal.com'",
-    })
-    .optional()
-    .safeParse(ctx.query.redirect);
-
-  const redirectUrl = redirectUrlData.success && redirectUrlData.data ? redirectUrlData.data : null;
+  // The origin must be the one of this instance; a prefix check also accepts `<WEBAPP_URL>@evil.test`
+  const redirectUrl = getSafeSignupRedirectUrl(ctx.query.redirect);
 
   const session = await getServerSession({
     req: ctx.req,

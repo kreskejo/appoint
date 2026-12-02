@@ -68,6 +68,29 @@ describe("isOriginAllowed", () => {
       expect(isOriginAllowed(origin, allowedOrigins)).toBe(false);
     });
 
+    it("should not match when the literal parts appear in the wrong order or overlap", () => {
+      expect(isOriginAllowed("https://b.a.example.com", ["https://*a.*b.example.com"])).toBe(false);
+      expect(isOriginAllowed("https://ab", ["https://ab*b"])).toBe(false);
+      expect(isOriginAllowed("https://evil.com", ["https://*.example.com"])).toBe(false);
+    });
+
+    it("should treat regex metacharacters in a pattern literally", () => {
+      expect(isOriginAllowed("https://aXexample.com", ["https://*.example.com"])).toBe(false);
+      expect(isOriginAllowed("https://a.example.com", ["https://*.example.com"])).toBe(true);
+    });
+
+    it("should answer quickly for many wildcards and a long non-matching value", () => {
+      const allowedOrigins = ["https://*.*.*.*.*.example.com"];
+      const origin = `https://${"a.".repeat(900)}!`;
+      const startedAt = Date.now();
+      expect(isOriginAllowed(origin, allowedOrigins)).toBe(false);
+      expect(Date.now() - startedAt).toBeLessThan(200);
+    });
+
+    it("should refuse values longer than any real origin without matching them", () => {
+      expect(isOriginAllowed(`https://${"a".repeat(5000)}.example.com`, ["*"])).toBe(false);
+    });
+
     it("should handle empty allowedUris array correctly", () => {
       const allowedOrigins: string[] = [];
       const origin = "https://app.cal.com/callback";

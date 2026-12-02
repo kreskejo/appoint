@@ -1,4 +1,5 @@
 import { BullModule } from "@nestjs/bull";
+import { TokensModule } from "@/modules/tokens/tokens.module";
 import { Module } from "@nestjs/common";
 import { CalendarsRepository } from "@/platform/calendars/calendars.repository";
 import { CALENDARS_QUEUE } from "@/platform/calendars/processors/calendars.processor";
@@ -18,6 +19,7 @@ import { UsersRepository } from "@/modules/users/users.repository";
   imports: [
     PrismaModule,
     RedisModule,
+    TokensModule,
     BullModule.registerQueue({
       name: CALENDARS_QUEUE,
       limiter: {

@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-import { WrongAssignmentReportStatus } from "@calcom/prisma/enums";
-
 export const ZGetWrongAssignmentReportsInputSchema = z.object({
   teamId: z.number(),
   isAll: z.boolean().default(false),
@@ -13,11 +11,3 @@ export const ZGetWrongAssignmentReportsInputSchema = z.object({
 
 export type TGetWrongAssignmentReportsInputSchema = z.infer<typeof ZGetWrongAssignmentReportsInputSchema>;
 
-export const statusToEnumMap = {
-  pending: [WrongAssignmentReportStatus.PENDING],
-  handled: [
-    WrongAssignmentReportStatus.REVIEWED,
-    WrongAssignmentReportStatus.RESOLVED,
-    WrongAssignmentReportStatus.DISMISSED,
-  ],
-} as const;

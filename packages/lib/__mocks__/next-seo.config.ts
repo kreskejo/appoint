@@ -1,16 +1,16 @@
 vi.mock("@calcom/lib/next-seo.config", () => ({
   default: {
     headSeo: {
-      siteName: "Cal.diy",
+      siteName: "Appoint",
     },
     defaultNextSeo: {
-      title: "Cal.diy",
+      title: "Appoint",
       description: "Scheduling infrastructure for everyone.",
     },
   },
   seoConfig: {
     headSeo: {
-      siteName: "Cal.diy",
+      siteName: "Appoint",
     },
   },
   buildSeoMeta: vi.fn().mockReturnValue({}),

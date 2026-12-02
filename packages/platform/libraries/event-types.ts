@@ -10,6 +10,7 @@ export { updateHandler as updateEventType } from "@calcom/trpc/server/routers/vi
 export { listWithTeamHandler } from "@calcom/trpc/server/routers/viewer/eventTypes/listWithTeam.handler";
 
 export type { TUpdateInputSchema as TUpdateEventTypeInputSchema } from "@calcom/trpc/server/routers/viewer/eventTypes/heavy/update.schema";
+export { updateEventTypeInputKeys } from "@calcom/trpc/server/routers/viewer/eventTypes/types";
 export type { EventTypesPublic } from "@calcom/features/eventtypes/lib/getEventTypesPublic";
 export { getEventTypesPublic } from "@calcom/features/eventtypes/lib/getEventTypesPublic";
 export { parseEventTypeColor } from "@calcom/lib/isEventTypeColor";

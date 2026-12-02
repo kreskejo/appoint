@@ -1,6 +1,6 @@
 import type { NextApiRequest } from "next";
 
-import { WEBAPP_URL } from "@calcom/lib/constants";
+import { WEBAPP_URL, APP_NAME } from "@calcom/lib/constants";
 import prisma from "@calcom/prisma";
 
 import type {
@@ -24,13 +24,13 @@ export async function handleLinkStep(req: NextApiRequest): Promise<NewCanvas | s
   const input: InputComponent = {
     type: "input",
     id: "submit_booking_url",
-    label: "Enter your Cal.diy link",
+    label: `Enter your ${APP_NAME} link`,
     placeholder: "https://cal.com/valentinchmara/30min",
     save_state: "unsaved",
     action: {
       type: "submit",
     },
-    aria_label: "Enter your Cal.diy link",
+    aria_label: `Enter your ${APP_NAME} link`,
   };
 
   const defaultCanvasData: NewCanvas = {
@@ -117,7 +117,7 @@ export async function handleLinkStep(req: NextApiRequest): Promise<NewCanvas | s
 
   const text: TextComponent = {
     type: "text",
-    text: "Or choose another Cal.diy link:",
+    text: `Or choose another ${APP_NAME} link:`,
     style: "muted",
     align: "left",
   };

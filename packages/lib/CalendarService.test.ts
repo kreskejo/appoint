@@ -1,5 +1,12 @@
+import ICAL from "ical.js";
 import { createEvent as createIcsEvent } from "ics";
-import { createCalendarObject, updateCalendarObject } from "tsdav";
+import {
+  createAccount,
+  createCalendarObject,
+  fetchCalendarObjects,
+  fetchCalendars,
+  updateCalendarObject,
+} from "tsdav";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("ics", () => ({
@@ -41,7 +48,7 @@ vi.mock("./CalEventParser", () => ({
 }));
 
 import type { CalendarServiceEvent } from "@calcom/types/Calendar";
-import BaseCalendarService from "./CalendarService";
+import BaseCalendarService, { CALDAV_MAX_ITERATIONS_PER_LOOKUP } from "./CalendarService";
 
 const createMockEvent = (overrides: Partial<CalendarServiceEvent> = {}): CalendarServiceEvent => ({
   type: "caldav",
@@ -100,6 +107,80 @@ class TestCalendarService extends BaseCalendarService {
     return this.updateEvent(uid, event);
   }
 }
+
+describe("CalendarService - actual timezone payload round trips", () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    const realIcs = await vi.importActual<typeof import("ics")>("ics");
+    vi.mocked(createIcsEvent).mockImplementation(realIcs.createEvent);
+  });
+
+  function expectRoundTrip(payload: string, timezone: string, start: string, end: string) {
+    const calendar = new ICAL.Component(ICAL.parse(payload));
+    const zoneComponent = calendar.getFirstSubcomponent("vtimezone");
+    const eventComponent = calendar.getFirstSubcomponent("vevent");
+    if (!zoneComponent || !eventComponent) throw new Error("Expected a timezone and event");
+    expect(zoneComponent.getFirstPropertyValue("tzid")).toBe(timezone);
+    expect(payload).toContain(`DTSTART;TZID=${timezone}:`);
+    const zone = new ICAL.Timezone(zoneComponent);
+    const parsed = new ICAL.Event(eventComponent);
+    // Bind the timezone carried by the payload instead of relying on a global registry.
+    parsed.startDate.zone = zone;
+    parsed.endDate.zone = zone;
+    expect(parsed.startDate.toJSDate().toISOString()).toBe(new Date(start).toISOString());
+    expect(parsed.endDate.toJSDate().toISOString()).toBe(new Date(end).toISOString());
+  }
+
+  it.each([
+    { timezone: "Europe/Paris", start: "2026-01-15T12:30:00Z", local: "20260115T133000" },
+    { timezone: "Europe/Paris", start: "2026-07-15T11:30:00Z", local: "20260715T133000" },
+    { timezone: "Europe/Paris", start: "2026-03-29T00:00:00Z", local: "20260329T010000" },
+    { timezone: "Europe/Paris", start: "2026-03-29T02:00:00Z", local: "20260329T040000" },
+    { timezone: "Australia/Sydney", start: "2026-01-15T02:30:00Z", local: "20260115T133000" },
+    { timezone: "Australia/Sydney", start: "2026-07-15T03:30:00Z", local: "20260715T133000" },
+    { timezone: "UTC", start: "2026-01-15T13:30:00Z", local: "20260115T133000" },
+    { timezone: "Asia/Kathmandu", start: "2026-01-15T07:45:00Z", local: "20260115T133000" },
+  ])("round-trips $timezone at $start", async ({ timezone, start, local }) => {
+    const end = new Date(new Date(start).getTime() + 30 * 60_000).toISOString();
+    const service = new TestCalendarService();
+    const event = createMockEvent({
+      uid: "timezone-round-trip",
+      startTime: start,
+      endTime: end,
+      organizer: { ...createMockEvent().organizer, timeZone: timezone },
+    });
+    await service.createEvent(event, 1);
+    const payload = vi.mocked(createCalendarObject).mock.calls[0][0].iCalString;
+    expect(payload).toContain("BEGIN:VTIMEZONE");
+    expect(payload).toContain(`DTSTART;TZID=${timezone}:${local}`);
+    expectRoundTrip(payload, timezone, start, end);
+  });
+
+  it("round-trips a reschedule into Paris winter through the CalDAV update client", async () => {
+    const service = new TestCalendarService();
+    const event = createMockEvent({
+      uid: "winter-reschedule",
+      startTime: "2026-01-15T12:30:00Z",
+      endTime: "2026-01-15T13:00:00Z",
+      organizer: { ...createMockEvent().organizer, timeZone: "Europe/Paris" },
+    });
+    await service.createEvent(
+      { ...event, startTime: "2026-07-15T11:30:00Z", endTime: "2026-07-15T12:00:00Z" },
+      1
+    );
+    vi.mocked(fetchCalendarObjects).mockResolvedValue([
+      {
+        url: "https://caldav.example.com/calendar/winter-reschedule.ics",
+        etag: '"existing-etag"',
+        data: vi.mocked(createCalendarObject).mock.calls[0][0].iCalString,
+      },
+    ]);
+    await service.updateEvent("winter-reschedule", event);
+    const payload = vi.mocked(updateCalendarObject).mock.calls[0][0].calendarObject.data;
+    if (typeof payload !== "string") throw new Error("Expected an iCalendar update payload");
+    expectRoundTrip(payload, "Europe/Paris", event.startTime, event.endTime);
+  });
+});
 
 describe("CalendarService - UID Consistency", () => {
   beforeEach(() => {
@@ -718,7 +799,7 @@ describe("CalendarService - SCHEDULE-AGENT injection", () => {
 
     it("should preserve other iCal properties unchanged", async () => {
       const service = new TestCalendarService();
-      const mockIcsOutput = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Cal.diy//NONSGML//EN\r\nBEGIN:VEVENT\r\nATTENDEE;CN=Guest:mailto:guest@example.com\r\nDTSTART:20230101T100000Z\r\nDTEND:20230101T110000Z\r\nEND:VEVENT\r\nEND:VCALENDAR`;
+      const mockIcsOutput = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Appoint//NONSGML//EN\r\nBEGIN:VEVENT\r\nATTENDEE;CN=Guest:mailto:guest@example.com\r\nDTSTART:20230101T100000Z\r\nDTEND:20230101T110000Z\r\nEND:VEVENT\r\nEND:VCALENDAR`;
       vi.mocked(createIcsEvent).mockReturnValue({
         error: null as unknown as Error,
         value: mockIcsOutput,
@@ -732,7 +813,7 @@ describe("CalendarService - SCHEDULE-AGENT injection", () => {
       const iCalString = calledArg.iCalString;
 
       expect(iCalString).toContain("VERSION:2.0");
-      expect(iCalString).toContain("PRODID:-//Cal.diy//NONSGML//EN");
+      expect(iCalString).toContain("PRODID:-//Appoint//NONSGML//EN");
     });
 
     it("should handle empty iCalString gracefully", async () => {
@@ -746,5 +827,397 @@ describe("CalendarService - SCHEDULE-AGENT injection", () => {
 
       await expect(service.createEvent(event, 1)).rejects.toThrow();
     });
+  });
+
+  describe("CalendarService - Recurring CalDAV Event Expansion (#30195)", () => {
+    const dailySince = (dtstart: string) => `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Cal.diy//NONSGML//EN
+BEGIN:VEVENT
+UID:daily-${dtstart}@example.com
+DTSTART:${dtstart}T130000Z
+DTEND:${dtstart}T140000Z
+RRULE:FREQ=DAILY
+SUMMARY:Daily
+TRANSP:OPAQUE
+END:VEVENT
+END:VCALENDAR`;
+
+    const queryOneDay = (service: TestCalendarService, ics: string) => {
+      vi.mocked(fetchCalendarObjects).mockResolvedValueOnce([
+        { data: ics, url: "https://caldav.example.com/events/daily.ics", etag: "1" } as any,
+      ]);
+      return service.getAvailability({
+        dateFrom: "2026-10-06T00:00:00.000Z",
+        dateTo: "2026-10-06T23:59:59.000Z",
+        selectedCalendars: [
+          { externalId: "https://caldav.example.com/calendar/", integration: "caldav", credentialId: 1 },
+        ],
+      });
+    };
+
+    it("still finds today's occurrence of a daily series that started decades ago", async () => {
+      const availability = await queryOneDay(new TestCalendarService(), dailySince("20000101"));
+      expect(availability).toHaveLength(1);
+    });
+
+    it("stops expanding a series whose start lies absurdly far before the query window", async () => {
+      const iterate = vi.spyOn(ICAL.RecurExpansion.prototype, "next");
+      try {
+        await expect(queryOneDay(new TestCalendarService(), dailySince("18000101"))).resolves.toEqual([]);
+        expect(iterate.mock.calls.length).toBeLessThanOrEqual(50_000);
+      } finally {
+        iterate.mockRestore();
+      }
+    }, 120_000);
+
+    it("does not build occurrence details for occurrences far before the window", async () => {
+      const occurrenceDetails = vi.spyOn(ICAL.Event.prototype, "getOccurrenceDetails");
+      try {
+        await expect(queryOneDay(new TestCalendarService(), dailySince("20000101"))).resolves.toHaveLength(1);
+        expect(occurrenceDetails.mock.calls.length).toBeLessThan(10);
+      } finally {
+        occurrenceDetails.mockRestore();
+      }
+    });
+
+    it("skips a series ical.js cannot expand instead of failing the whole lookup", async () => {
+      // The clock stands still, so that only the limit on steps ends the series. On a busy machine the
+      // five seconds the lookup may take ran out first and the lookup failed as a whole.
+      const now = Date.now();
+      const nowSpy = vi.spyOn(Date, "now").mockReturnValue(now);
+      try {
+        await expect(queryOneDay(new TestCalendarService(), dailySince("10000101"))).resolves.toEqual([]);
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
+
+    it("should correctly anchor weekly recurrence without BYDAY to event DTSTART", async () => {
+      const service = new TestCalendarService();
+
+      // Tuesday 2026-08-18 13:00 to 14:00 UTC
+      const mockRecurringIcs = `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Cal.diy//NONSGML//EN
+BEGIN:VEVENT
+UID:recurring-tuesdays@example.com
+DTSTART:20260818T130000Z
+DTEND:20260818T140000Z
+RRULE:FREQ=WEEKLY
+SUMMARY:Weekly Sync on Tuesdays
+TRANSP:OPAQUE
+END:VEVENT
+END:VCALENDAR`;
+
+      vi.mocked(fetchCalendarObjects).mockResolvedValueOnce([
+        {
+          data: mockRecurringIcs,
+          url: "https://caldav.example.com/events/recurring.ics",
+          etag: "12345",
+        } as any,
+      ]);
+
+      // Query on Monday 2026-10-05: should NOT find any occurrence
+      const mondayAvailability = await service.getAvailability({
+        dateFrom: "2026-10-05T00:00:00.000Z",
+        dateTo: "2026-10-05T23:59:59.000Z",
+        selectedCalendars: [
+          {
+            externalId: "https://caldav.example.com/calendar/",
+            integration: "caldav",
+            credentialId: 1,
+          },
+        ],
+      });
+      expect(mondayAvailability).toHaveLength(0);
+
+      // Query on Tuesday 2026-10-06: should find the occurrence
+      vi.mocked(fetchCalendarObjects).mockResolvedValueOnce([
+        {
+          data: mockRecurringIcs,
+          url: "https://caldav.example.com/events/recurring.ics",
+          etag: "12345",
+        } as any,
+      ]);
+
+      const tuesdayAvailability = await service.getAvailability({
+        dateFrom: "2026-10-06T00:00:00.000Z",
+        dateTo: "2026-10-06T23:59:59.000Z",
+        selectedCalendars: [
+          {
+            externalId: "https://caldav.example.com/calendar/",
+            integration: "caldav",
+            credentialId: 1,
+          },
+        ],
+      });
+      expect(tuesdayAvailability).toHaveLength(1);
+      expect(tuesdayAvailability[0].start).toBe("2026-10-06T13:00:00.000Z");
+      expect(tuesdayAvailability[0].end).toBe("2026-10-06T14:00:00.000Z");
+    });
+
+    it("should correctly evaluate recurrences starting more than 5000 days before requested window", async () => {
+      const service = new TestCalendarService();
+
+      // Recurrence starts in 2010 (>5000 days prior to 2026)
+      const mockLongRunningRecurringIcs = `BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:long-running-daily@example.com
+DTSTART:20100101T090000Z
+DTEND:20100101T100000Z
+RRULE:FREQ=DAILY
+SUMMARY:Daily Standup Since 2010
+TRANSP:OPAQUE
+END:VEVENT
+END:VCALENDAR`;
+
+      vi.mocked(fetchCalendarObjects).mockResolvedValueOnce([
+        {
+          data: mockLongRunningRecurringIcs,
+          url: "https://caldav.example.com/events/longrunning.ics",
+          etag: "54321",
+        } as any,
+      ]);
+
+      const availability = await service.getAvailability({
+        dateFrom: "2026-09-20T00:00:00.000Z",
+        dateTo: "2026-09-20T23:59:59.000Z",
+        selectedCalendars: [
+          {
+            externalId: "https://caldav.example.com/calendar/",
+            integration: "caldav",
+            credentialId: 1,
+          },
+        ],
+      });
+
+      expect(availability).toHaveLength(1);
+      expect(availability[0].start).toBe("2026-09-20T09:00:00.000Z");
+      expect(availability[0].end).toBe("2026-09-20T10:00:00.000Z");
+    });
+  });
+});
+
+
+describe("CalendarService - getAvailability - PARTSTAT filtering", () => {
+  const CREDENTIAL_EMAIL = "test@example.com";
+  const CALENDAR_URL = "https://caldav.example.com/calendar/";
+
+  const buildIcsPayload = ({
+    partstat,
+    includeAttendee = true,
+  }: {
+    partstat?: "NEEDS-ACTION" | "ACCEPTED" | "DECLINED" | "TENTATIVE";
+    includeAttendee?: boolean;
+  }) => {
+    const attendeeLine = includeAttendee
+      ? `ATTENDEE;CN=Test User;PARTSTAT=${partstat}:mailto:${CREDENTIAL_EMAIL}`
+      : "";
+    return [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//Test//Test//EN",
+      "BEGIN:VEVENT",
+      "UID:invited-event-1@example.com",
+      "DTSTAMP:20260101T000000Z",
+      "DTSTART;VALUE=DATE:20260525",
+      "DTEND;VALUE=DATE:20260526",
+      "SUMMARY:All-day invite",
+      "TRANSP:OPAQUE",
+      "ORGANIZER;CN=Alice:mailto:alice@example.com",
+      attendeeLine,
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ]
+      .filter(Boolean)
+      .join("\r\n");
+  };
+
+  const mockFetchReturning = (icsPayload: string) => {
+    vi.mocked(fetchCalendarObjects).mockResolvedValue([
+      {
+        url: `${CALENDAR_URL}invited-event-1.ics`,
+        etag: "etag-1",
+        data: icsPayload,
+      },
+    ] as unknown as Awaited<ReturnType<typeof fetchCalendarObjects>>);
+  };
+
+  const callGetAvailability = (service: TestCalendarService) =>
+    service.getAvailability({
+      dateFrom: "2026-05-20T00:00:00Z",
+      dateTo: "2026-05-30T00:00:00Z",
+      // No userId on the selected calendar → skips the prisma timezone lookup
+      selectedCalendars: [{ externalId: CALENDAR_URL, integration: "caldav_calendar" }],
+      mode: "slots",
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // Repro of the reported bug. Currently FAILS on main — the invited-but-unanswered
+  // event comes through as busy because the reader only checks TRANSP, never PARTSTAT.
+  it("skips events where the user's PARTSTAT is NEEDS-ACTION", async () => {
+    const service = new TestCalendarService();
+    mockFetchReturning(buildIcsPayload({ partstat: "NEEDS-ACTION" }));
+
+    const busy = await callGetAvailability(service);
+
+    expect(busy).toEqual([]);
+  });
+
+  it("skips events where the user's PARTSTAT is DECLINED", async () => {
+    const service = new TestCalendarService();
+    mockFetchReturning(buildIcsPayload({ partstat: "DECLINED" }));
+
+    const busy = await callGetAvailability(service);
+
+    expect(busy).toEqual([]);
+  });
+
+  it("keeps events where the user's PARTSTAT is ACCEPTED", async () => {
+    const service = new TestCalendarService();
+    mockFetchReturning(buildIcsPayload({ partstat: "ACCEPTED" }));
+
+    const busy = await callGetAvailability(service);
+
+    expect(busy).toHaveLength(1);
+  });
+
+  // TENTATIVE is intentionally treated as busy (matches Google's default).
+  // This test guards against a future change that would also skip Tentative.
+  it("keeps events where the user's PARTSTAT is TENTATIVE", async () => {
+    const service = new TestCalendarService();
+    mockFetchReturning(buildIcsPayload({ partstat: "TENTATIVE" }));
+
+    const busy = await callGetAvailability(service);
+
+    expect(busy).toHaveLength(1);
+  });
+
+  it("keeps events with no attendees (self-created events)", async () => {
+    const service = new TestCalendarService();
+    mockFetchReturning(buildIcsPayload({ includeAttendee: false }));
+
+    const busy = await callGetAvailability(service);
+
+    expect(busy).toHaveLength(1);
+  });
+});
+
+describe("CalendarService - bounded work and guarded requests", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const daily = (index: number, dtstart: string) => `BEGIN:VEVENT
+UID:bomb-${index}@example.com
+DTSTART:${dtstart}T${String(index % 24).padStart(2, "0")}0000Z
+DTEND:${dtstart}T${String(index % 24).padStart(2, "0")}3000Z
+RRULE:FREQ=DAILY
+SUMMARY:Daily
+END:VEVENT`;
+
+  const query = (ics: string) => {
+    vi.mocked(fetchCalendarObjects).mockResolvedValueOnce([
+      { data: ics, url: "https://caldav.example.com/events/bomb.ics", etag: "1" } as any,
+    ]);
+    return new TestCalendarService().getAvailability({
+      dateFrom: "2026-10-06T00:00:00.000Z",
+      dateTo: "2026-10-06T23:59:59.000Z",
+      selectedCalendars: [
+        { externalId: "https://caldav.example.com/calendar/", integration: "caldav", credentialId: 1 },
+      ],
+    });
+  };
+
+  it("stops when the events of one answer need more expansion steps than a lookup may spend", async () => {
+    // 20 series from 1800: 50 000 steps each within the per-event bound, a million in total
+    const events = Array.from({ length: 20 }, (_, i) => daily(i, "18000101")).join("\n");
+    const iterate = vi.spyOn(ICAL.RecurExpansion.prototype, "next");
+    try {
+      await expect(query(`BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//x//EN\n${events}\nEND:VCALENDAR`)).rejects.toThrow(
+        /steps to expand|too long/
+      );
+      expect(iterate.mock.calls.length).toBeLessThanOrEqual(CALDAV_MAX_ITERATIONS_PER_LOOKUP + 1);
+    } finally {
+      iterate.mockRestore();
+    }
+  }, 120_000);
+
+  it("stops when the time budget of the lookup is used up", async () => {
+    const realNow = Date.now;
+    let calls = 0;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + calls++ * 2_000);
+    try {
+      const events = Array.from({ length: 5 }, (_, i) => daily(i, "20260101")).join("\n");
+      await expect(query(`BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//x//EN\n${events}\nEND:VCALENDAR`)).rejects.toThrow(
+        "too long"
+      );
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("hands tsdav a fetch of its own for every request, so that no request uses the unguarded global fetch", async () => {
+    class DiscoveringService extends BaseCalendarService {
+      constructor() {
+        super(
+          {
+            id: 1,
+            type: "caldav_calendar",
+            delegationCredentialId: null,
+            user: { email: "test@example.com" },
+            userId: 1,
+            teamId: null,
+            appId: "caldav",
+            invalid: false,
+            key: { username: "test", password: "test", url: "https://caldav.example.com" } as never,
+          },
+          "caldav",
+          "https://caldav.example.com"
+        );
+      }
+    }
+    vi.mocked(createAccount).mockResolvedValue({ serverUrl: "https://caldav.example.com" } as never);
+    vi.mocked(fetchCalendars).mockResolvedValue([]);
+    vi.mocked(fetchCalendarObjects).mockResolvedValue([]);
+    const service = new DiscoveringService();
+
+    await service.listCalendars();
+    await service.getAvailability({
+      dateFrom: "2026-10-06T00:00:00.000Z",
+      dateTo: "2026-10-06T23:59:59.000Z",
+      selectedCalendars: [
+        { externalId: "https://caldav.example.com/calendar/", integration: "caldav", credentialId: 1 },
+      ],
+    });
+
+    const injected = [
+      vi.mocked(createAccount).mock.calls[0][0].fetch,
+      vi.mocked(fetchCalendars).mock.calls[0][0]?.fetch,
+      vi.mocked(fetchCalendarObjects).mock.calls[0][0].fetch,
+    ];
+    for (const fetchOverride of injected) {
+      expect(typeof fetchOverride).toBe("function");
+      expect(fetchOverride).not.toBe(globalThis.fetch);
+    }
+
+    // The injected fetch refuses internal targets before anything is sent
+    const globalFetch = vi.fn();
+    vi.stubGlobal("fetch", globalFetch);
+    try {
+      const guardedFetch = injected[0] as typeof fetch;
+      await expect(guardedFetch("http://169.254.169.254/latest/meta-data/", { method: "PROPFIND" })).rejects.toThrow(
+        "not allowed"
+      );
+      await expect(guardedFetch("http://10.13.37.91:18081/internal-via-principal-href/")).rejects.toThrow("not allowed");
+      expect(globalFetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

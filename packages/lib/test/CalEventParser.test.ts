@@ -11,12 +11,12 @@ import { buildCalendarEvent, buildVideoCallData } from "./builder";
 
 vi.mock("@calcom/lib/constants", () => ({
   WEBAPP_URL: "http://localhost:3000",
-  APP_NAME: "Cal.diy",
+  APP_NAME: "Appoint",
 }));
 
 vi.mock("short-uuid", () => ({
   __esModule: true,
-  default: () => ({ fromUUID: () => "FAKE_UUID" }),
+  createTranslator: () => ({ fromUUID: () => "FAKE_UUID" }),
 }));
 
 describe("getLocation", () => {
@@ -30,7 +30,7 @@ describe("getLocation", () => {
     expect(getLocation(calEvent)).toEqual(getVideoCallUrlFromCalEvent(calEvent));
   });
   it("should return an integration provider name from event", () => {
-    const provideName = "Cal.diy";
+    const provideName = "Appoint";
     const calEvent = buildCalendarEvent({
       videoCallData: undefined,
       location: `integrations:${provideName}`,
@@ -41,7 +41,7 @@ describe("getLocation", () => {
   it("should return a real-world location from event", () => {
     const calEvent = buildCalendarEvent({
       videoCallData: undefined,
-      location: faker.address.streetAddress(true),
+      location: faker.location.streetAddress(true),
     });
 
     expect(getLocation(calEvent)).toEqual(calEvent.location);

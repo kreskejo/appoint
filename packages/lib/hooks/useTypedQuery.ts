@@ -32,7 +32,8 @@ export const queryStringArray = z
   .preprocess((a) => z.string().parse(a).split(","), z.string().array())
   .or(z.string().array());
 
-export function useTypedQuery<T extends z.AnyZodObject>(schema: T) {
+// biome-ignore lint/suspicious/noExplicitAny: the query schemas of the pages differ
+export function useTypedQuery<T extends z.ZodType<Record<string, any>>>(schema: T) {
   type Output = z.infer<typeof schema>;
   type FullOutput = Required<Output>;
   type OutputKeys = Required<keyof FullOutput>;

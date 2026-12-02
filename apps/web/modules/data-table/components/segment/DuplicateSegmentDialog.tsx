@@ -5,7 +5,6 @@ import { trpc } from "@calcom/trpc/react";
 import { Button } from "@calcom/ui/components/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@calcom/ui/components/dialog";
 import { Form, TextField } from "@calcom/ui/components/form";
-import { showToast } from "@calcom/ui/components/toast";
 import { useSession } from "next-auth/react";
 import { useForm } from "react-hook-form";
 import { useDataTable } from "~/data-table/hooks";

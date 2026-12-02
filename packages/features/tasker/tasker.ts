@@ -4,6 +4,7 @@ type BookingAuditTaskConsumerPayload = string;
 
 export type TaskerTypes = "internal" | "redis";
 type TaskPayloads = {
+  requestReschedule: import("../bookings/lib/deliverRescheduleRequest").RescheduleRequest;
   sendWebhook: string;
   sendSms: string;
   triggerHostNoShowWebhook: z.infer<
@@ -26,7 +27,8 @@ type TaskPayloads = {
   >;
 };
 export type TaskTypes = keyof TaskPayloads;
-export type TaskHandler = (payload: string, taskId?: string) => Promise<void>;
+export type TaskOutcome = "done" | "busy" | "retry" | "failed";
+export type TaskHandler = (payload: string, taskId?: string) => Promise<void | TaskOutcome>;
 export type TaskerCreate = <TaskKey extends keyof TaskPayloads>(
   type: TaskKey,
   payload: TaskPayloads[TaskKey],

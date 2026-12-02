@@ -61,18 +61,3 @@ export default async function getOrgIdFromMemberOrTeamId(
   return orgId?.id;
 }
 
-export async function getPublishedOrgIdFromMemberOrTeamId(args: {
-  memberId?: number | null;
-  teamId?: number | null;
-}) {
-  const orgId = await prisma.team.findFirst({
-    where: {
-      ...getOrgMemberOrTeamWhere(args.memberId, args.teamId),
-      slug: { not: null },
-    },
-    select: {
-      id: true,
-    },
-  });
-  return orgId?.id;
-}

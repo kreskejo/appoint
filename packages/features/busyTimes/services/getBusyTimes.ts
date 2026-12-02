@@ -107,7 +107,10 @@ export class BusyTimesService {
 
     // to also get bookings that are outside of start and end time, but the buffer falls within the start and end time
     const definedBufferTimes = getDefinedBufferTimes();
-    const maxBuffer = definedBufferTimes[definedBufferTimes.length - 1];
+    const defaultMaxBuffer = definedBufferTimes[definedBufferTimes.length - 1];
+    // An event type's own buffer can exceed the largest default preset (120 min), so take the max.
+    const eventMaxBuffer = Math.max(beforeEventBuffer ?? 0, afterEventBuffer ?? 0);
+    const maxBuffer = Math.max(defaultMaxBuffer, eventMaxBuffer);
     const startTimeAdjustedWithMaxBuffer = dayjs(startTimeDate).subtract(maxBuffer, "minute").toDate();
     const endTimeAdjustedWithMaxBuffer = dayjs(endTimeDate).add(maxBuffer, "minute").toDate();
 

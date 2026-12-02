@@ -47,8 +47,16 @@ if (!isNaN(loggerLevel)) {
 }
 const baseClient = globalForPrisma.baseClient || new PrismaClient(prismaOptions);
 
-export const customPrisma = (options?: Prisma.PrismaClientOptions) => {
-  let finalOptions = { ...prismaOptions };
+/**
+ * Prisma 7 takes the connection through the driver adapter only. Callers still name another database
+ * the way they did before, by its URL, and get an adapter for it.
+ */
+type CustomPrismaOptions = Partial<Prisma.PrismaClientOptions> & {
+  datasources?: { db?: { url?: string } };
+};
+
+export const customPrisma = (options?: CustomPrismaOptions) => {
+  let finalOptions: Prisma.PrismaClientOptions = { ...prismaOptions };
 
   if (options?.datasources?.db?.url) {
     const customConnectionString = options.datasources.db.url;
@@ -59,9 +67,10 @@ export const customPrisma = (options?: Prisma.PrismaClientOptions) => {
       ...prismaOptions,
       ...restOptions,
       adapter: customAdapter,
-    };
+    } as Prisma.PrismaClientOptions;
   } else if (options) {
-    finalOptions = { ...prismaOptions, ...options };
+    const { datasources: _datasources, ...restOptions } = options;
+    finalOptions = { ...prismaOptions, ...restOptions } as Prisma.PrismaClientOptions;
   }
 
   return new PrismaClient(finalOptions)

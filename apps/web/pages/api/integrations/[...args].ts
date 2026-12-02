@@ -8,6 +8,7 @@ import { HttpError } from "@calcom/lib/http-error";
 import { getServerErrorFromUnknown } from "@calcom/lib/server/getServerErrorFromUnknown";
 import prisma from "@calcom/prisma";
 import type { AppDeclarativeHandler, AppHandler } from "@calcom/types/AppHandler";
+import { assertAppIsEnabled, assertNoCrossSiteRequestForSession } from "@lib/integrations/dispatchGuards";
 
 const defaultIntegrationAddHandler = async ({
   slug,
@@ -61,11 +62,17 @@ const handler = async (req: NextApiRequest, res: NextApiResponse) => {
   }
 
   try {
+    assertNoCrossSiteRequestForSession({ req, apiEndpoint, hasSession: !!req.session?.user?.id });
+
     /* Absolute path didn't work */
     const handlerMap = (await import("@calcom/app-store/apps.server.generated")).apiHandlers;
     const handlerKey = deriveAppDictKeyFromType(appName, handlerMap);
+    if (!Object.hasOwn(handlerMap, handlerKey)) {
+      throw new HttpError({ statusCode: 404, message: "API route not found" });
+    }
     const handlers = await handlerMap[handlerKey as keyof typeof handlerMap];
     if (!handlers) throw new HttpError({ statusCode: 404, message: `No handlers found for ${handlerKey}` });
+    await assertAppIsEnabled({ appDirName: handlerKey, apiEndpoint });
     const handler = handlers[apiEndpoint as keyof typeof handlers] as AppHandler;
     if (typeof handler === "undefined")
       throw new HttpError({ statusCode: 404, message: `API handler not found` });

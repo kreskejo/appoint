@@ -24,6 +24,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiExcludeController as DocsExcludeController } from "@nestjs/swagger";
+import { withPublicUserMetadata } from "@/lib/public-user-metadata";
 import { CreateEventTypeInput_2024_04_15 } from "@/platform/event-types/event-types_2024_04_15/inputs/create-event-type.input";
 import { EventTypeIdParams_2024_04_15 } from "@/platform/event-types/event-types_2024_04_15/inputs/event-type-id.input";
 import { GetPublicEventTypeQueryParams_2024_04_15 } from "@/platform/event-types/event-types_2024_04_15/inputs/get-public-event-type-query-params.input";
@@ -146,7 +147,7 @@ export class EventTypesController_2024_04_15 {
       );
 
       return {
-        data: event as unknown as PublicEventTypeOutput,
+        data: withPublicUserMetadata(event) as unknown as PublicEventTypeOutput,
         status: SUCCESS_STATUS,
       };
     } catch (err) {

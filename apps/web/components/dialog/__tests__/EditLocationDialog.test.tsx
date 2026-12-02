@@ -1,5 +1,4 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import * as React from "react";
 import { vi } from "vitest";
 
 import LocationSelect from "@calcom/features/form/components/LocationSelect";
@@ -81,7 +80,7 @@ describe("EditLocationDialog", () => {
               },
               {
                 value: "integrations:daily",
-                label: "Cal Video (Default)",
+                label: "Appoint Video (Default)",
                 disabled: false,
                 icon: "/app-store/dailyvideo/icon.svg",
                 slug: "daily-video",

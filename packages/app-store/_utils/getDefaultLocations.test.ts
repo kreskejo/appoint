@@ -29,7 +29,7 @@ type User = {
     }
   ];
 };
-describe("getDefaultLocation ", async () => {
+describe("getDefaultLocation ", () => {
   it("should return location based on user default conferencing app", async () => {
     const user: User = {
       id: 101,

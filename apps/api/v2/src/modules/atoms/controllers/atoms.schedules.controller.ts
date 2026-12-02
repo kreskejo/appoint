@@ -3,6 +3,7 @@ import { GetAtomSchedulesQueryParams } from "@/modules/atoms/inputs/get-atom-sch
 import { GetUser } from "@/modules/auth/decorators/get-user/get-user.decorator";
 import { Permissions } from "@/modules/auth/decorators/permissions/permissions.decorator";
 import { ApiAuthGuard } from "@/modules/auth/guards/api-auth/api-auth.guard";
+import { PermissionsGuard } from "@/modules/auth/guards/permissions/permissions.guard";
 import { UserWithProfile } from "@/modules/users/users.repository";
 import {
   Body,
@@ -53,7 +54,7 @@ export class AtomsSchedulesController {
 
   @Get("/schedules")
   @Version(VERSION_NEUTRAL)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
   @Permissions([SCHEDULE_READ])
   async getSchedule(
     @GetUser() user: UserWithProfile,
@@ -75,7 +76,7 @@ export class AtomsSchedulesController {
 
   @Get("/schedules/event-type/:eventSlug")
   @Version(VERSION_NEUTRAL)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
   @Permissions([SCHEDULE_READ])
   async getScheduleByEventSlug(
     @GetUser() user: UserWithProfile,
@@ -90,7 +91,7 @@ export class AtomsSchedulesController {
 
   @Get("/schedules/all")
   @Version(VERSION_NEUTRAL)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
   @Permissions([SCHEDULE_READ])
   async getAllUserSchedules(
     @GetUser() user: UserWithProfile
@@ -105,7 +106,7 @@ export class AtomsSchedulesController {
 
   @Patch("schedules/:scheduleId")
   @Permissions([SCHEDULE_WRITE])
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
   @ApiOperation({ summary: "Update atom schedule" })
   async updateSchedule(
     @GetUser() user: UserWithProfile,
@@ -126,7 +127,7 @@ export class AtomsSchedulesController {
 
   @Post("schedules/create")
   @Permissions([SCHEDULE_WRITE])
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
   @ApiOperation({ summary: "Create atom schedule" })
   async createSchedule(
     @GetUser() user: UserWithProfile,
@@ -142,7 +143,7 @@ export class AtomsSchedulesController {
 
   @Post("schedules/:scheduleId/duplicate")
   @Permissions([SCHEDULE_WRITE])
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
   @ApiOperation({ summary: "Duplicate existing schedule" })
   async duplicateExistingSchedule(
     @GetUser() user: UserWithProfile,

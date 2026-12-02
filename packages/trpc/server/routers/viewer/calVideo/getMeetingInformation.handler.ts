@@ -3,6 +3,7 @@ import type { TrpcSessionUser } from "@calcom/trpc/server/types";
 
 import { TRPCError } from "@trpc/server";
 
+import { assertCalVideoRoomAccess } from "./assertCalVideoRoomAccess";
 import type { TGetMeetingInformationInputSchema } from "./getMeetingInformation.schema";
 
 type GetMeetingInformationOptions = {
@@ -12,8 +13,10 @@ type GetMeetingInformationOptions = {
   input: TGetMeetingInformationInputSchema;
 };
 
-export const getMeetingInformationHandler = async ({ ctx: _ctx, input }: GetMeetingInformationOptions) => {
+export const getMeetingInformationHandler = async ({ ctx, input }: GetMeetingInformationOptions) => {
   const { roomName } = input;
+
+  await assertCalVideoRoomAccess({ userId: ctx.user.id, roomName });
 
   try {
     const dailyVideoAdapterImport = VideoApiAdapterMap.dailyvideo;

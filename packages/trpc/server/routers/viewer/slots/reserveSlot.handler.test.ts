@@ -25,7 +25,7 @@ const buildContext = () => {
   const prismaStub = {
     eventType: {
       // Return a minimal event type that will exercise the happy path.
-      findUnique: vi.fn().mockResolvedValue({ users: [{ id: 1 }], seatsPerTimeSlot: null }),
+      findUnique: vi.fn().mockResolvedValue({ users: [{ id: 1 }], seatsPerTimeSlot: null, length: 15 }),
     },
     booking: {
       findFirst: vi.fn().mockResolvedValue(null),
@@ -68,11 +68,13 @@ describe("reserveSlotHandler cookie settings", () => {
     vi.resetModules();
     const { reserveSlotHandler } = await dynamicImportHandler();
     const { prismaStub, reqStub, resStub, getCookieHeader } = buildContext();
+    // One reading of the clock: two readings can straddle a millisecond and give a 15 min + 1 ms slot.
+    const slotStart = Date.now();
     await reserveSlotHandler({
       ctx: { prisma: prismaStub, req: reqStub, res: resStub },
       input: {
-        slotUtcStartDate: new Date().toISOString(),
-        slotUtcEndDate: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+        slotUtcStartDate: new Date(slotStart).toISOString(),
+        slotUtcEndDate: new Date(slotStart + 15 * 60 * 1000).toISOString(),
         eventTypeId: 1,
         bookingUid: undefined,
         _isDryRun: false,
@@ -88,11 +90,13 @@ describe("reserveSlotHandler cookie settings", () => {
     vi.resetModules();
     const { reserveSlotHandler } = await dynamicImportHandler();
     const { prismaStub, reqStub, resStub, getCookieHeader } = buildContext();
+    // One reading of the clock: two readings can straddle a millisecond and give a 15 min + 1 ms slot.
+    const slotStart = Date.now();
     await reserveSlotHandler({
       ctx: { prisma: prismaStub, req: reqStub, res: resStub },
       input: {
-        slotUtcStartDate: new Date().toISOString(),
-        slotUtcEndDate: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+        slotUtcStartDate: new Date(slotStart).toISOString(),
+        slotUtcEndDate: new Date(slotStart + 15 * 60 * 1000).toISOString(),
         eventTypeId: 1,
         bookingUid: undefined,
         _isDryRun: false,
@@ -101,5 +105,39 @@ describe("reserveSlotHandler cookie settings", () => {
     const cookie = getCookieHeader();
     expect(cookie).toMatch(/SameSite=Lax/);
     expect(cookie).not.toMatch(/Secure/);
+  });
+});
+
+describe("reserveSlotHandler slot bounds (A-4, DOS-05)", () => {
+  afterEach(() => vi.resetModules());
+
+  const reserve = async (slotUtcStartDate: string, slotUtcEndDate: string) => {
+    const { reserveSlotHandler } = await dynamicImportHandler();
+    const { prismaStub, resStub, reqStub } = buildContext();
+    const result = reserveSlotHandler({
+      ctx: { prisma: prismaStub, req: reqStub as any, res: resStub as any },
+      input: { eventTypeId: 1, slotUtcStartDate, slotUtcEndDate },
+    });
+    return { result, prismaStub };
+  };
+  const inOneHour = Date.now() + 60 * 60 * 1000;
+  const iso = (ms: number) => new Date(ms).toISOString();
+
+  it("reserves one slot of the event type's length", async () => {
+    const { result, prismaStub } = await reserve(iso(inOneHour), iso(inOneHour + 15 * 60 * 1000));
+    await expect(result).resolves.toEqual({ uid: expect.any(String) });
+    expect(prismaStub.selectedSlots.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a range of two years", iso(inOneHour), iso(inOneHour + 2 * 365 * 24 * 60 * 60 * 1000)],
+    ["a length the event type does not offer", iso(inOneHour), iso(inOneHour + 60 * 60 * 1000)],
+    ["an end before the start", iso(inOneHour), iso(inOneHour - 15 * 60 * 1000)],
+    ["something that is not a date", "not-a-date", iso(inOneHour)],
+    ["a slot in the past", iso(Date.now() - 3 * 60 * 60 * 1000), iso(Date.now() - 3 * 60 * 60 * 1000 + 15 * 60 * 1000)],
+  ])("refuses %s and stores nothing", async (_label, start, end) => {
+    const { result, prismaStub } = await reserve(start, end);
+    await expect(result).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(prismaStub.selectedSlots.upsert).not.toHaveBeenCalled();
   });
 });

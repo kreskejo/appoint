@@ -181,7 +181,7 @@ ${getEmbedTypeSpecificString({
   {
     name: "Preview",
     href: "embedTabName=embed-preview",
-    icon: "trello" as const,
+    icon: "layout-dashboard" as const,
     type: "iframe",
     "data-testid": "Preview",
     Component: forwardRef<

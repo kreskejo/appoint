@@ -1,7 +1,6 @@
-// This function is purely necessary because of react-timezone-select see
+// These zones are known to the timezone data under another name or not at all, see
 // https://github.com/spencermountain/spacetime/issues/323
 // https://github.com/spencermountain/timezone-soft/issues/17
-// and https://github.com/ndom91/react-timezone-select/issues/76
 // for more context
 function isProblematicTimezone(tz: string): boolean {
   const problematicTimezones = [

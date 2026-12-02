@@ -11,6 +11,7 @@ export class ApiKeysRepository {
       where: {
         hashedKey,
       },
+      include: { team: { select: { isOrganization: true } } },
     });
   }
 

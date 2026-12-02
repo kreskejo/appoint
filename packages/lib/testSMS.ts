@@ -7,11 +7,6 @@ declare global {
   }[];
 }
 
-export const setTestSMS = (sms: (typeof globalThis.testSMS)[number]) => {
-  globalThis.testSMS = globalThis.testSMS || [];
-  globalThis.testSMS.push(sms);
-};
-
 export const getTestSMS = () => {
   return globalThis.testSMS;
 };

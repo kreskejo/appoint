@@ -1,5 +1,6 @@
 "use client";
 
+import type { JSX } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -48,6 +49,9 @@ export function CalOAuthProvider({
   useEffect(() => {
     if (accessToken) {
       queryClient.resetQueries();
+    } else {
+      // The user is gone (sign-out without a page load): nothing fetched for them stays in the cache.
+      queryClient.clear();
     }
   }, [accessToken]);
 

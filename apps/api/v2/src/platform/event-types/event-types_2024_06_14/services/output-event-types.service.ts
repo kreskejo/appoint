@@ -21,7 +21,6 @@ import type {
   EventType,
   Prisma,
   Schedule,
-  Team,
 } from "@calcom/prisma/client";
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -41,6 +40,7 @@ import {
   transformRequiresConfirmationInternalToApi,
   transformSeatsInternalToApi,
 } from "@/platform/event-types/event-types_2024_06_14/transformers";
+import { toPublicUserMetadata } from "@/lib/public-user-metadata";
 import { ProfileMinimal, UsersService } from "@/modules/users/services/users.service";
 
 type EventTypeUser = {
@@ -375,7 +375,10 @@ export class OutputEventTypesService_2024_06_14 {
 
   transformUsers(users: EventTypeUser[]) {
     return users.map((user) => {
-      const metadata = user.metadata ? userMetadata.parse(user.metadata) : {};
+      // Only the booker layout preference: this output is also served to anonymous callers, and the
+      // rest of User.metadata is private (pending e-mail address, billing ids, integrator data).
+      const parsed = user.metadata ? userMetadata.parse(user.metadata) : {};
+      const metadata = toPublicUserMetadata(parsed);
       return {
         id: user.id,
         name: user.name,

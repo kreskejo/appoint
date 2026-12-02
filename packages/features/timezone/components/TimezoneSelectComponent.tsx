@@ -5,8 +5,19 @@ import { addTimezonesToDropdown, filterBySearchText, handleOptionLabel } from "@
 import classNames from "@calcom/ui/classNames";
 import { getReactSelectProps, inputStyles } from "@calcom/ui/components/form";
 import { useCallback, useMemo, useState } from "react";
-import type { ITimezone, ITimezoneOption, Props as SelectProps } from "react-timezone-select";
-import BaseSelect from "react-timezone-select";
+import type { Props as ReactSelectProps } from "react-select";
+import Select from "react-select";
+import type { ICustomTimezone, ILabelStyle, ITimezone, ITimezoneOption } from "@calcom/lib/timezoneOptions";
+import { buildTimezoneOptions, parseTimezone } from "@calcom/lib/timezoneOptions";
+
+/** The props of a react-select, with a timezone as value. */
+export type TimezoneSelectProps = Omit<ReactSelectProps, "onChange" | "value"> & {
+  value: ITimezone;
+  labelStyle?: ILabelStyle;
+  onChange?: (timezone: ITimezoneOption) => void;
+  timezones?: ICustomTimezone;
+};
+type SelectProps = TimezoneSelectProps;
 
 export type TimezoneSelectComponentProps = SelectProps & {
   variant?: "default" | "minimal";
@@ -60,6 +71,13 @@ export function TimezoneSelectComponent({
     [data, isWebTimezoneSelect, additionalTimezones]
   );
 
+  // A caller may bring its own zone list and label style; they are not props of the select below.
+  const { timezones: timezonesFromProps, labelStyle, ...selectProps } = props;
+  const options = useMemo(
+    () => buildTimezoneOptions(timezonesFromProps ?? timezones, labelStyle),
+    [timezonesFromProps, timezones, labelStyle]
+  );
+
   const handleChange = useCallback(
     (selectedOption: ITimezoneOption | null) => {
       if (!props.onChange) return;
@@ -92,15 +110,15 @@ export function TimezoneSelectComponent({
   );
 
   return (
-    <BaseSelect
-      value={value}
+    <Select
+      value={parseTimezone(value, options)}
+      options={options}
       className={`${className} ${timezoneSelectCustomClassname}`}
       aria-label="Timezone Select"
       isLoading={isPending}
       data-testid="timezone-select"
       isDisabled={isPending}
       {...reactSelectProps}
-      timezones={timezones}
       styles={{
         control: (base) =>
           Object.assign({}, base, {
@@ -113,8 +131,8 @@ export function TimezoneSelectComponent({
           }),
       }}
       onInputChange={handleInputChange}
-      {...props}
-      onChange={handleChange}
+      {...selectProps}
+      onChange={(option) => handleChange(option as ITimezoneOption | null)}
       formatOptionLabel={formatOption}
       getOptionLabel={getLabel}
       classNames={{

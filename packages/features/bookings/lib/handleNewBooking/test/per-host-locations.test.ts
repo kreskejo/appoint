@@ -3,7 +3,6 @@ import {
   TestData,
   getOrganizer,
   createBookingScenario,
-  Timezones,
   getScenarioData,
   mockSuccessfulVideoMeetingCreation,
   BookingLocations,
@@ -18,7 +17,6 @@ import { setupAndTeardown } from "@calcom/testing/lib/bookingScenario/setupAndTe
 
 import { describe, test, expect } from "vitest";
 
-import prisma from "@calcom/prisma";
 import { SchedulingType } from "@calcom/prisma/enums";
 
 import { getNewBookingHandler } from "./getNewBookingHandler";
@@ -112,7 +110,7 @@ describe("Per-Host Locations - handleNewBooking", () => {
       });
 
       expect(createdBooking).toBeDefined();
-      // Per-host location resolution was removed during EE cleanup, so the system falls back to Cal Video
+      // Per-host location resolution was removed during EE cleanup, so the system falls back to Appoint Video
       expect(createdBooking.location).toBe("integrations:daily");
 
       await expectBookingToBeInDatabase({
@@ -121,7 +119,7 @@ describe("Per-Host Locations - handleNewBooking", () => {
       });
     });
 
-    test("should use Cal Video when host location is integrations:daily", async () => {
+    test("should use Appoint Video when host location is integrations:daily", async () => {
       const handleNewBooking = getNewBookingHandler();
       const booker = getBooker({
         email: "booker@example.com",
@@ -474,7 +472,7 @@ describe("Per-Host Locations - handleNewBooking", () => {
       });
 
       expect(createdBooking).toBeDefined();
-      // Per-host location resolution was removed during EE cleanup, so the system falls back to Cal Video
+      // Per-host location resolution was removed during EE cleanup, so the system falls back to Appoint Video
       expect(createdBooking.location).toBe("integrations:daily");
 
       await expectBookingToBeInDatabase({
@@ -483,7 +481,7 @@ describe("Per-Host Locations - handleNewBooking", () => {
       });
     });
 
-    test("should fallback to Cal Video when no matching credential found", async () => {
+    test("should fallback to Appoint Video when no matching credential found", async () => {
       const handleNewBooking = getNewBookingHandler();
       const booker = getBooker({
         email: "booker@example.com",

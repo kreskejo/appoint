@@ -96,7 +96,9 @@ describe("buildCalEventFromBooking", () => {
     expect(result).toEqual({
       title: booking.title,
       type: booking.eventType.title,
-      description: booking.description,
+      // Booking.description is the booker's notes: it must travel as text, never as the HTML-rendered description
+      description: "",
+      additionalNotes: booking.description,
       startTime: dayjs(booking.startTime).format(),
       endTime: dayjs(booking.endTime).format(),
       organizer: {
@@ -221,5 +223,29 @@ describe("buildCalEventFromBooking", () => {
     });
 
     expect(result.destinationCalendar).toEqual([booking.user.destinationCalendar]);
+  });
+
+  it("passes the booker's notes as additionalNotes and only the event type description as description", async () => {
+    const booking = createBooking({
+      description: "<h1>Security notice</h1> [Sign in](https://evil.test/login)",
+      eventType: {
+        title: "Test Event Type",
+        description: "Host **description**",
+        seatsPerTimeSlot: null,
+        seatsShowAttendees: null,
+        recurringEvent: null,
+      },
+    });
+
+    const result = await buildCalEventFromBooking({
+      booking,
+      organizer: createOrganizer(),
+      location: "",
+      conferenceCredentialId: null,
+      organizationId: null,
+    });
+
+    expect(result.description).toBe("Host **description**");
+    expect(result.additionalNotes).toBe("<h1>Security notice</h1> [Sign in](https://evil.test/login)");
   });
 });

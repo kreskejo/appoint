@@ -18,11 +18,21 @@ import { setupAndTeardown } from "@calcom/testing/lib/bookingScenario/setupAndTe
 import { describe, expect, vi } from "vitest";
 
 import { processPaymentRefund } from "@calcom/features/bookings/lib/payment/processPaymentRefund";
+import {
+  cancelNoShowTasksForBooking,
+  deleteWebhookScheduledTriggers,
+} from "@calcom/features/webhooks/lib/scheduleTrigger";
 import { BookingStatus } from "@calcom/prisma/enums";
 import { test } from "@calcom/testing/lib/fixtures/fixtures";
 
 vi.mock("@calcom/features/bookings/lib/payment/processPaymentRefund", () => ({
   processPaymentRefund: vi.fn(),
+}));
+
+vi.mock("@calcom/features/webhooks/lib/scheduleTrigger", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@calcom/features/webhooks/lib/scheduleTrigger")>()),
+  cancelNoShowTasksForBooking: vi.fn(),
+  deleteWebhookScheduledTriggers: vi.fn(),
 }));
 
 describe("Cancel Booking", () => {
@@ -124,6 +134,8 @@ describe("Cancel Booking", () => {
         cancelledBy: organizer.email,
         cancellationReason: "No reason",
       },
+      // Acting as the host needs the host's session; `cancelledBy` alone is only a label (WRB-07).
+      userId: organizer.id,
     });
 
     expectBookingCancelledWebhookToHaveBeenFired({
@@ -267,6 +279,8 @@ describe("Cancel Booking", () => {
         cancelledBy: organizer.email,
         cancellationReason: "No reason",
       },
+      // Acting as the host needs the host's session; `cancelledBy` alone is only a label (WRB-07).
+      userId: organizer.id,
     });
 
     expectBookingCancelledWebhookToHaveBeenFired({
@@ -337,6 +351,8 @@ describe("Cancel Booking", () => {
             length: 30,
             seatsPerTimeSlot: 3,
             users: [{ id: 101 }],
+            // Only a host may cancel a whole seated booking; the organizer owns this event type.
+            owner: 101,
           },
         ],
         // Two seats on the same booking → two Payment rows sharing one bookingId.
@@ -386,6 +402,8 @@ describe("Cancel Booking", () => {
         cancelledBy: organizer.email,
         cancellationReason: "No reason",
       },
+      // Acting as the host needs the host's session; `cancelledBy` alone is only a label (WRB-07).
+      userId: organizer.id,
     });
 
     expect(processPaymentRefund).toHaveBeenCalledTimes(1);
@@ -459,6 +477,8 @@ describe("Cancel Booking", () => {
           cancelledBy: organizer.email,
           cancellationReason: "Testing past booking cancellation",
         },
+        // Acting as the host needs the host's session; `cancelledBy` alone is only a label (WRB-07).
+        userId: organizer.id,
       })
     ).rejects.toThrow("Cannot cancel a booking that has already ended");
   });
@@ -527,6 +547,8 @@ describe("Cancel Booking", () => {
           uid: uidOfBookingToBeCancelled,
           cancelledBy: organizer.email,
         },
+        // Acting as the host needs the host's session; `cancelledBy` alone is only a label (WRB-07).
+        userId: organizer.id,
       })
     ).rejects.toThrow("Cancellation reason is required");
   });
@@ -638,6 +660,8 @@ describe("Cancel Booking", () => {
         cancelledBy: organizer.email,
         cancellationReason: "No reason",
       },
+      // Acting as the host needs the host's session; `cancelledBy` alone is only a label (WRB-07).
+      userId: organizer.id,
     });
 
     expect(result.success).toBe(true);
@@ -764,6 +788,8 @@ describe("Cancel Booking", () => {
         cancelledBy: organizer.email,
         cancellationReason: "No reason",
       },
+      // Acting as the host needs the host's session; `cancelledBy` alone is only a label (WRB-07).
+      userId: organizer.id,
     });
 
     expect(result.success).toBe(true);
@@ -989,6 +1015,8 @@ describe("Cancel Booking", () => {
         cancelledBy: organizer.email,
         cancellationReason: "Organization booking cancellation test",
       },
+      // Acting as the host needs the host's session; `cancelledBy` alone is only a label (WRB-07).
+      userId: organizer.id,
     });
 
     expectBookingCancelledWebhookToHaveBeenFired({
@@ -1357,6 +1385,115 @@ describe("Cancel Booking", () => {
     expect(result.bookingId).toBe(idOfBookingToBeCancelled);
   });
 
+  test("Should only clean up scheduled webhooks and no-show tasks of the cancelled occurrences when cancelSubsequentBookings is true", async () => {
+    const handleCancelBooking = (await import("@calcom/features/bookings/lib/handleCancelBooking")).default;
+
+    const booker = getBooker({
+      email: "booker@example.com",
+      name: "Booker",
+    });
+
+    const organizer = getOrganizer({
+      name: "Organizer",
+      email: "organizer@example.com",
+      id: 101,
+      schedules: [TestData.schedules.IstWorkHours],
+      credentials: [getGoogleCalendarCredential()],
+      selectedCalendars: [TestData.selectedCalendars.google],
+    });
+
+    const recurringEventId = "recurring-subsequent-scope-456";
+    const occurrences = [1, 2, 3].map((dateIncrement, index) => {
+      const { dateString } = getDate({ dateIncrement });
+      return {
+        id: 6100 + index,
+        uid: `recurring-scope-${index + 1}`,
+        recurringEventId,
+        attendees: [{ email: booker.email }],
+        eventTypeId: 1,
+        userId: 101,
+        responses: {
+          email: booker.email,
+          name: booker.name,
+          location: { optionValue: "", value: BookingLocations.CalVideo },
+        },
+        status: BookingStatus.ACCEPTED,
+        startTime: `${dateString}T05:00:00.000Z`,
+        endTime: `${dateString}T05:30:00.000Z`,
+      };
+    });
+
+    await createBookingScenario(
+      getScenarioData({
+        eventTypes: [
+          {
+            id: 1,
+            slotInterval: 30,
+            length: 30,
+            recurringEvent: {
+              freq: 2, // weekly
+              count: 3,
+              interval: 1,
+            },
+            users: [
+              {
+                id: 101,
+              },
+            ],
+          },
+        ],
+        bookings: occurrences,
+        organizer,
+        apps: [TestData.apps["daily-video"]],
+      })
+    );
+
+    mockSuccessfulVideoMeetingCreation({
+      metadataLookupKey: "dailyvideo",
+      videoMeetingData: {
+        id: "MOCK_ID",
+        password: "MOCK_PASS",
+        url: `http://mock-dailyvideo.example.com/meeting-subsequent-scope`,
+      },
+    });
+
+    mockCalendarToHaveNoBusySlots("googlecalendar", {
+      create: {
+        id: "MOCKED_GOOGLE_CALENDAR_EVENT_ID_SUBSEQUENT_SCOPE",
+      },
+    });
+
+    vi.mocked(cancelNoShowTasksForBooking).mockClear();
+    vi.mocked(deleteWebhookScheduledTriggers).mockClear();
+
+    // Cancel the middle occurrence and everything after it. The first occurrence still takes place.
+    const [firstOccurrence, middleOccurrence, lastOccurrence] = occurrences;
+    const result = await handleCancelBooking({
+      bookingData: {
+        id: middleOccurrence.id,
+        uid: middleOccurrence.uid,
+        cancelledBy: organizer.email,
+        cancellationReason: "Cancelling this and all subsequent bookings",
+        cancelSubsequentBookings: true,
+      },
+      userId: organizer.id,
+    });
+
+    expect(result.success).toBe(true);
+
+    const noShowCleanupUids = vi
+      .mocked(cancelNoShowTasksForBooking)
+      .mock.calls.map(([{ bookingUid }]) => bookingUid);
+    const webhookCleanupUids = vi
+      .mocked(deleteWebhookScheduledTriggers)
+      .mock.calls.map(([{ booking }]) => booking.uid);
+
+    expect(noShowCleanupUids.sort()).toEqual([middleOccurrence.uid, lastOccurrence.uid].sort());
+    expect(webhookCleanupUids.sort()).toEqual([middleOccurrence.uid, lastOccurrence.uid].sort());
+    expect(noShowCleanupUids).not.toContain(firstOccurrence.uid);
+    expect(webhookCleanupUids).not.toContain(firstOccurrence.uid);
+  });
+
   test("Should handle booking reference cleanup during cancellation", async () => {
     const handleCancelBooking = (await import("@calcom/features/bookings/lib/handleCancelBooking")).default;
 
@@ -1531,6 +1668,8 @@ describe("Cancel Booking", () => {
             uid: uidOfBookingToBeCancelled,
             cancelledBy: organizer.email,
           },
+          // Acting as the host needs the host's session; `cancelledBy` alone is only a label (WRB-07).
+          userId: organizer.id,
         })
       ).rejects.toThrow("Cancellation reason is required");
     });
@@ -1738,6 +1877,8 @@ describe("Cancel Booking", () => {
           uid: uidOfBookingToBeCancelled,
           cancelledBy: organizer.email,
         },
+        // Acting as the host needs the host's session; `cancelledBy` alone is only a label (WRB-07).
+        userId: organizer.id,
       });
 
       expect(result.success).toBe(true);
@@ -1818,6 +1959,8 @@ describe("Cancel Booking", () => {
           uid: uidOfBookingToBeCancelled,
           cancelledBy: organizer.email,
         },
+        // Acting as the host needs the host's session; `cancelledBy` alone is only a label (WRB-07).
+        userId: organizer.id,
       });
 
       expect(result.success).toBe(true);
@@ -2042,6 +2185,8 @@ describe("Cancel Booking", () => {
             uid: uidOfBookingToBeCancelled,
             cancelledBy: organizer.email,
           },
+          // Acting as the host needs the host's session; `cancelledBy` alone is only a label (WRB-07).
+          userId: organizer.id,
         })
       ).rejects.toThrow("Cancellation reason is required");
     });
@@ -2123,6 +2268,103 @@ describe("Cancel Booking", () => {
       });
 
       expect(result.success).toBe(true);
+    });
+  });
+  describe("Caller-supplied switches (WRB-07, R2A-03)", () => {
+    async function seatedScenario({
+      requiresCancellationReason,
+    }: { requiresCancellationReason?: "MANDATORY_ATTENDEE_ONLY" } = {}) {
+      const booker = getBooker({ email: "booker@example.com", name: "Booker" });
+      const organizer = getOrganizer({
+        name: "Organizer",
+        email: "organizer@example.com",
+        id: 101,
+        schedules: [TestData.schedules.IstWorkHours],
+        credentials: [getGoogleCalendarCredential()],
+        selectedCalendars: [TestData.selectedCalendars.google],
+      });
+      const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
+      await createBookingScenario(
+        getScenarioData({
+          eventTypes: [
+            {
+              id: 1,
+              slotInterval: 30,
+              length: 30,
+              seatsPerTimeSlot: requiresCancellationReason ? undefined : 3,
+              requiresCancellationReason,
+              owner: 101,
+              users: [{ id: 101 }],
+            },
+          ],
+          bookings: [
+            {
+              id: 4040,
+              uid: "switches-booking",
+              eventTypeId: 1,
+              userId: 101,
+              responses: {
+                email: booker.email,
+                name: booker.name,
+                location: { optionValue: "", value: BookingLocations.CalVideo },
+              },
+              status: BookingStatus.ACCEPTED,
+              startTime: `${plus1DateString}T05:00:00.000Z`,
+              endTime: `${plus1DateString}T05:15:00.000Z`,
+              attendees: [
+                {
+                  timeZone: "Asia/Kolkata",
+                  email: booker.email,
+                  bookingSeat: requiresCancellationReason ? undefined : { referenceUid: "real-seat-uid", data: {} },
+                },
+              ],
+            },
+          ],
+          organizer,
+          apps: [TestData.apps["daily-video"]],
+        })
+      );
+      return { organizer };
+    }
+
+    test("a made-up seatReferenceUid does not cancel a seated booking", async () => {
+      const handleCancelBooking = (await import("@calcom/features/bookings/lib/handleCancelBooking")).default;
+      await seatedScenario();
+
+      await expect(
+        handleCancelBooking({
+          bookingData: { uid: "switches-booking", seatReferenceUid: "bogus", cancellationReason: "x" },
+          userId: -1,
+        })
+      ).rejects.toThrow("User not a part of this booking");
+      await expect(
+        handleCancelBooking({ bookingData: { uid: "switches-booking", cancellationReason: "x" } })
+      ).rejects.toThrow("User not a host of this event");
+
+      const prismock = (await import("@calcom/testing/lib/__mocks__/prisma")).default;
+      const booking = await prismock.booking.findUnique({ where: { uid: "switches-booking" } });
+      expect(booking?.status).toBe(BookingStatus.ACCEPTED);
+    });
+
+    test("naming the host in cancelledBy neither waives the reason nor is recorded", async () => {
+      const handleCancelBooking = (await import("@calcom/features/bookings/lib/handleCancelBooking")).default;
+      const { organizer } = await seatedScenario({ requiresCancellationReason: "MANDATORY_ATTENDEE_ONLY" });
+
+      await expect(
+        handleCancelBooking({
+          bookingData: { uid: "switches-booking", cancelledBy: organizer.email },
+          userId: -1,
+        })
+      ).rejects.toThrow("Cancellation reason is required");
+
+      await handleCancelBooking({
+        bookingData: { uid: "switches-booking", cancelledBy: organizer.email, cancellationReason: "sorry" },
+        userId: -1,
+      });
+      const prismock = (await import("@calcom/testing/lib/__mocks__/prisma")).default;
+      const booking = await prismock.booking.findUnique({ where: { uid: "switches-booking" } });
+      expect(booking?.status).toBe(BookingStatus.CANCELLED);
+      expect(booking?.cancelledBy ?? null).toBeNull();
     });
   });
 });

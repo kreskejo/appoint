@@ -119,22 +119,20 @@ function getCredentialPayload(result: EventResult<Exclude<Event, AdditionalInfor
 }
 
 export type EventManagerUser = {
+  id?: number;
   credentials: CredentialForCalendarService[];
   destinationCalendar: DestinationCalendar | null;
 };
 
 type createdEventSchema = z.infer<typeof createdEventSchema>;
 
-export type EventManagerInitParams = {
-  user: EventManagerUser;
-  eventTypeAppMetadata?: Record<string, any>;
-};
-
 export default class EventManager {
   calendarCredentials: CredentialForCalendarService[];
   videoCredentials: CredentialForCalendarService[];
   crmCredentials: CredentialForCalendarService[];
   appOptions?: Record<string, any>;
+  private ownerUserIds = new Set<number>();
+  private ownerTeamIds = new Set<number>();
   /**
    * Takes an array of credentials and initializes a new instance of the EventManager.
    *
@@ -142,6 +140,11 @@ export default class EventManager {
    */
   constructor(user: EventManagerUser, eventTypeAppMetadata?: Record<string, any>) {
     log.silly("Initializing EventManager", safeStringify({ user: getPiiFreeUser(user) }));
+    if (typeof user.id === "number" && user.id > 0) this.ownerUserIds.add(user.id);
+    for (const credential of user.credentials) {
+      if (credential.userId) this.ownerUserIds.add(credential.userId);
+      if (credential.teamId) this.ownerTeamIds.add(credential.teamId);
+    }
     const appCredentials = getApps(user.credentials, true).flatMap((app) =>
       app.credentials.map((creds) => ({ ...creds, appName: app.name }))
     );
@@ -281,7 +284,7 @@ export default class EventManager {
    *
    * @param event
    * @param options.skipCalendarEvent - When true, skips calendar event creation but still creates video meetings.
-   *   This is useful for platform customers who manage their own calendar events but still want Cal.diy to create
+   *   This is useful for platform customers who manage their own calendar events but still want Appoint to create
    *   video meetings for third-party video apps like Daily.co.
    */
   public async create(
@@ -292,9 +295,9 @@ export default class EventManager {
     // TODO this method shouldn't be modifying the event object that's passed in
     const evt = processLocation(event);
 
-    // Fallback to cal video if no location is set
+    // Fallback to Appoint Video if no location is set
     if (!evt.location) {
-      // See if cal video is enabled & has keys
+      // See if Appoint Video is enabled & has keys
       const calVideo = await prisma.app.findUnique({
         where: {
           slug: "daily-video",
@@ -308,13 +311,13 @@ export default class EventManager {
       const calVideoKeys = calVideoKeysSchema.safeParse(calVideo?.keys);
 
       if (calVideo?.enabled && calVideoKeys.success) evt["location"] = "integrations:daily";
-      log.warn("Falling back to cal video as no location is set");
+      log.warn("Falling back to Appoint Video as no location is set");
     }
 
     const [mainHostDestinationCalendar] =
       (evt.destinationCalendar as [undefined | NonNullable<typeof evt.destinationCalendar>[number]]) ?? [];
 
-    // Fallback to Cal Video if Google Meet is selected w/o a Google Calendar connection
+    // Fallback to Appoint Video if Google Meet is selected w/o a Google Calendar connection
     if (evt.location === MeetLocationType && mainHostDestinationCalendar?.integration !== "google_calendar") {
       const [googleCalendarCredential] = this.calendarCredentials.filter(
         (cred) => cred.type === "google_calendar"
@@ -323,7 +326,7 @@ export default class EventManager {
       // TODO: We could extend this logic to Regular Credentials also. Having a Google Calendar credential would cause fallback to use that credential to create calendar and thus we could have Google Meet link
       if (!isDelegationCredential({ credentialId: googleCalendarCredential?.id })) {
         log.warn(
-          "Falling back to Cal Video integration for Regular Credential as Google Calendar is not set as destination calendar"
+          "Falling back to Appoint Video integration for Regular Credential as Google Calendar is not set as destination calendar"
         );
         evt["location"] = "integrations:daily";
         evt["conferenceCredentialId"] = undefined;
@@ -521,7 +524,8 @@ export default class EventManager {
     const calendarCredential = await this.getCalendarCredential(
       credentialId,
       credentialType,
-      reference.delegationCredentialId
+      reference.delegationCredentialId,
+      event
     );
 
     if (calendarCredential) {
@@ -534,20 +538,77 @@ export default class EventManager {
     }
   }
 
-  private async deleteVideoEventForBookingReference({ reference }: { reference: PartialReference }) {
+  private async deleteVideoEventForBookingReference({
+    reference,
+    event,
+  }: {
+    reference: PartialReference;
+    event?: CalendarEvent;
+  }) {
     log.debug("deleteVideoEventForBookingReference", safeStringify({ bookingVideoReference: reference }));
     const { uid: bookingRefUid, credentialId } = reference;
 
-    const videoCredential = await this.getVideoCredential(credentialId, reference.type);
+    const videoCredential = await this.getVideoCredential(credentialId, reference.type, event);
 
     if (videoCredential) {
       await deleteMeeting(videoCredential, bookingRefUid);
     }
   }
 
+  /**
+   * Loads a credential that is not among the credentials this manager was created with (e.g. the calendar of
+   * another host of a collective event). A credential id found on a booking reference or a destination
+   * calendar is not proof that the credential may be used: it is only returned when it belongs to the user
+   * (or team) this manager acts for, to the organizer or a team member of the event, or to a host of the
+   * event's event type. Otherwise a booking that merely carries a foreign reference would let its organizer
+   * act with somebody else's calendar or video account.
+   */
+  private async findCredentialFromDbIfAllowed(credentialId: number, event?: CalendarEvent | null) {
+    const credential = await CredentialRepository.findCredentialForCalendarServiceById({ id: credentialId });
+    if (!credential) return null;
+
+    const allowedUserIds = new Set(this.ownerUserIds);
+    if (event?.organizer?.id) allowedUserIds.add(event.organizer.id);
+    for (const member of event?.team?.members ?? []) {
+      if (member.id) allowedUserIds.add(member.id);
+    }
+
+    if (credential.userId && allowedUserIds.has(credential.userId)) return credential;
+    if (credential.teamId && this.ownerTeamIds.has(credential.teamId)) return credential;
+
+    if (event?.eventTypeId && (credential.userId || credential.teamId)) {
+      const eventTypeOfCredentialOwner = await prisma.eventType.findFirst({
+        where: {
+          id: event.eventTypeId,
+          OR: [
+            ...(credential.userId
+              ? [
+                  { userId: credential.userId },
+                  { users: { some: { id: credential.userId } } },
+                  { hosts: { some: { userId: credential.userId } } },
+                ]
+              : []),
+            ...(credential.teamId
+              ? [{ teamId: credential.teamId }, { team: { parentId: credential.teamId } }]
+              : []),
+          ],
+        },
+        select: { id: true },
+      });
+      if (eventTypeOfCredentialOwner) return credential;
+    }
+
+    log.warn(
+      "Refusing to use a credential that does not belong to the organizer or a host of the event",
+      safeStringify({ credentialId, eventTypeId: event?.eventTypeId ?? null })
+    );
+    return null;
+  }
+
   private async getVideoCredential(
     credentialId: number | null | undefined,
-    type: string
+    type: string,
+    event?: CalendarEvent | null
   ): Promise<CredentialForCalendarService | null | undefined> {
     const credential = this.videoCredentials.find((cred) => cred.id === credentialId);
     if (credential) {
@@ -556,7 +617,7 @@ export default class EventManager {
 
     const foundCredential =
       typeof credentialId === "number" && credentialId > 0
-        ? await CredentialRepository.findCredentialForCalendarServiceById({ id: credentialId })
+        ? await this.findCredentialFromDbIfAllowed(credentialId, event)
         : // Fallback for zero or nullish credentialId which could be the case of Global App e.g. dailyVideo
           this.videoCredentials.find((cred) => cred.type === type) || null;
 
@@ -577,7 +638,8 @@ export default class EventManager {
   private async getCalendarCredential(
     credentialId: number | null | undefined,
     type: string,
-    delegationCredentialId?: string | null
+    delegationCredentialId?: string | null,
+    event?: CalendarEvent | null
   ): Promise<CredentialForCalendarService | null | undefined> {
     if (delegationCredentialId) {
       return this.calendarCredentials.find((cred) => cred.delegatedToId === delegationCredentialId);
@@ -589,7 +651,7 @@ export default class EventManager {
 
     const foundCredential =
       typeof credentialId === "number" && credentialId > 0
-        ? await CredentialRepository.findCredentialForCalendarServiceById({ id: credentialId })
+        ? await this.findCredentialFromDbIfAllowed(credentialId, event)
         : this.calendarCredentials.find((cred) => cred.type === type) || null;
 
     if (!foundCredential) {
@@ -652,6 +714,8 @@ export default class EventManager {
             meetingUrl: true,
             externalCalendarId: true,
             credentialId: true,
+            delegationCredentialId: true,
+            thirdPartyRecurringEventId: true,
           },
         },
         destinationCalendar: true,
@@ -821,6 +885,7 @@ export default class EventManager {
         allPromises.push(
           this.deleteVideoEventForBookingReference({
             reference,
+            event,
           })
         );
       }
@@ -923,9 +988,10 @@ export default class EventManager {
           if (!credential) {
             if (destination.credentialId) {
               // Fetch credential from DB
-              const credentialFromDB = await CredentialRepository.findCredentialForCalendarServiceById({
-                id: destination.credentialId,
-              });
+              const credentialFromDB = await this.findCredentialFromDbIfAllowed(
+                destination.credentialId,
+                event
+              );
 
               if (credentialFromDB && credentialFromDB.appId) {
                 credential = {
@@ -1055,7 +1121,7 @@ export default class EventManager {
     }
 
     /**
-     * This might happen if someone tries to use a location with a missing credential, so we fallback to Cal Video.
+     * This might happen if someone tries to use a location with a missing credential, so we fallback to Appoint Video.
      * @todo remove location from event types that has missing credentials
      * */
     if (!videoCredential) {
@@ -1141,9 +1207,7 @@ export default class EventManager {
           )[0];
           if (!credential) {
             // Fetch credential from DB
-            const credentialFromDB = await CredentialRepository.findCredentialForCalendarServiceById({
-              id: reference.credentialId,
-            });
+            const credentialFromDB = await this.findCredentialFromDbIfAllowed(reference.credentialId, event);
             if (credentialFromDB && credentialFromDB.appId) {
               credential = {
                 id: credentialFromDB.id,
@@ -1177,10 +1241,11 @@ export default class EventManager {
         const oldCalendarEvent = booking.references.find((reference) => reference.type.includes("_calendar"));
 
         if (oldCalendarEvent?.credentialId) {
-          const calendarCredential = await CredentialRepository.findCredentialForCalendarServiceById({
-            id: oldCalendarEvent.credentialId,
-          });
-          const calendar = await getCalendar(calendarCredential, "booking");
+          const calendarCredential = await this.findCredentialFromDbIfAllowed(
+            oldCalendarEvent.credentialId,
+            event
+          );
+          const calendar = calendarCredential ? await getCalendar(calendarCredential, "booking") : null;
           await calendar?.deleteEvent(oldCalendarEvent.uid, event, oldCalendarEvent.externalCalendarId);
         }
       }

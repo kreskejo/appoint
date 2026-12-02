@@ -14,7 +14,7 @@ import logger from "@calcom/lib/logger";
 import { getTranslation } from "@calcom/i18n/server";
 import { hashEmail } from "@calcom/lib/server/PiiHasher";
 import { prisma } from "@calcom/prisma";
-import { totp } from "otplib";
+import { totpRawGenerate } from "@calcom/lib/totp";
 
 const log = logger.getSubLogger({ prefix: [`[[Auth] `] });
 
@@ -106,8 +106,7 @@ export const sendEmailVerificationByCode = async ({
     .update(email + process.env.CALENDSO_ENCRYPTION_KEY)
     .digest("hex");
 
-  totp.options = { step: 900 };
-  const code = totp.generate(secret);
+  const code = totpRawGenerate(secret, { step: 900 });
 
   await sendEmailVerificationCode({
     language: translation,
@@ -121,6 +120,37 @@ export const sendEmailVerificationByCode = async ({
   });
 
   return { ok: true, skipped: false };
+};
+
+const EMAIL_CHANGE_IDENTIFIER_PREFIX = "email-change:";
+
+/**
+ * `VerificationToken.identifier` of a token that confirms a change of the primary address. Tokens of
+ * every other kind carry a plain e-mail address there, which never starts with this prefix, so a
+ * sign-up or secondary-address token can never confirm a change, and a change token confirms only the
+ * address it was mailed to.
+ */
+export const emailChangeTokenIdentifier = ({ emailFrom, emailTo }: { emailFrom: string; emailTo: string }) =>
+  `${EMAIL_CHANGE_IDENTIFIER_PREFIX}${JSON.stringify([emailFrom, emailTo.toLowerCase()])}`;
+
+export const parseEmailChangeTokenIdentifier = (
+  identifier: string
+): { emailFrom: string; emailTo: string } | null => {
+  if (!identifier.startsWith(EMAIL_CHANGE_IDENTIFIER_PREFIX)) return null;
+  try {
+    const parsed: unknown = JSON.parse(identifier.slice(EMAIL_CHANGE_IDENTIFIER_PREFIX.length));
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === "string" &&
+      typeof parsed[1] === "string"
+    ) {
+      return { emailFrom: parsed[0], emailTo: parsed[1] };
+    }
+  } catch {
+    // not one of ours
+  }
+  return null;
 };
 
 interface ChangeOfEmail {
@@ -161,7 +191,8 @@ export const sendChangeOfEmailVerification = async ({ user, language }: ChangeOf
 
   await prisma.verificationToken.create({
     data: {
-      identifier: user.emailFrom, // We use from as this is the email use to get the metadata from
+      // Bound to this change: the token only confirms moving this account to this address.
+      identifier: emailChangeTokenIdentifier({ emailFrom: user.emailFrom, emailTo: user.emailTo }),
       token,
       expires: new Date(Date.now() + 24 * 3600 * 1000), // +1 day
     },

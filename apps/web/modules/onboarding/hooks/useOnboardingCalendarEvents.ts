@@ -70,7 +70,7 @@ export const useOnboardingCalendarEvents = ({
     return busyEvents.busy.map((event, idx) => {
       return {
         id: idx,
-        title: event.title ?? `Busy`,
+        title: ("title" in event ? event.title : undefined) ?? `Busy`,
         start: new Date(event.start),
         end: new Date(event.end),
         options: {

@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import queue from "queue";
+import Queue from "queue";
 
 import dayjs from "@calcom/dayjs";
 import { IS_PRODUCTION } from "@calcom/lib/constants";
@@ -132,7 +132,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
                 },
               });
 
-              const q = queue({ results: [] });
+              const q = new Queue({ results: [] });
               if (todayBookings.length > 0) {
                 todayBookings.forEach((booking) =>
                   q.push(() => {

@@ -104,8 +104,6 @@ export class CreatedAuditActionService implements IAuditActionService {
   }
 }
 
-export type CreatedAuditData = z.infer<typeof fieldsSchemaV1>;
-
 export type CreatedAuditDisplayData = {
   startTime: string;
   endTime: string;

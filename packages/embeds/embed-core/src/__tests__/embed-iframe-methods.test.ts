@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeCurrentDocumentUrl, nextTick } from "../embed-iframe/__tests__/test-utils";
 
-describe("embed-iframe.methods", async () => {
+describe("embed-iframe.methods", () => {
     let methods: typeof import("../embed-iframe").methods;
     let embedStore: typeof import("../embed-iframe/lib/embedStore").embedStore;
     let isLinkReadyMock: ReturnType<typeof vi.fn> | undefined;
@@ -49,7 +49,7 @@ describe("embed-iframe.methods", async () => {
         console.log("After each of first describe");
     });
 
-    describe("methods.connect", async () => {
+    describe("methods.connect", () => {
         it("should ensure that 'cal.embed.connectVersion' is incremented in query params", async () => {
             embedStore.renderState = "completed";
             const currentConnectVersion = 1;

@@ -1,3 +1,6 @@
+import { OAuthSessionBindingService } from "@/modules/oauth-session-binding/oauth-session-binding.service";
+import { openOAuthState } from "@/lib/oauth-state/oauth-state";
+import { safeCallbackRedirect } from "@/lib/safe-redirect/safe-redirect";
 import { API_VERSIONS_VALUES } from "@/lib/api-versions";
 import { API_KEY_OR_ACCESS_TOKEN_HEADER } from "@/lib/docs/headers";
 import { GetUser } from "@/modules/auth/decorators/get-user/get-user.decorator";
@@ -43,7 +46,8 @@ export class StripeController {
     private readonly stripeService: StripeService,
     private readonly tokensRepository: TokensRepository,
     private readonly httpService: HttpService,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
+    private readonly oauthSessionBinding: OAuthSessionBindingService
   ) {}
 
   @Get("/connect")
@@ -89,62 +93,70 @@ export class StripeController {
    * are enforced via controller route guards, avoiding duplication of this logic within the service layer.
    */
   async save(
-    @Query("state") state: string,
-    @Query("code") code: string,
-    @Query("error") error: string | undefined,
-    @Query("error_description") error_description: string | undefined
-  ): Promise<StripCredentialsSaveOutputResponseDto> {
-    if (!state) {
-      throw new BadRequestException("Missing `state` query param");
-    }
+    @Req() req: Request,
+  ): Promise<StripCredentialsSaveOutputResponseDto & { statusCode?: number }> {
+    // The browser first shows the web app which account is signed in; see OAuthSessionBindingService.
+    const bound = await this.oauthSessionBinding.bind(req);
+    if ("redirect" in bound) return { url: bound.redirect, statusCode: HttpStatus.FOUND };
+    const { code, error, error_description } = bound.query;
+    // The provider hands back the state this server sealed; anything else is refused here.
+    const state = openOAuthState(bound.query.state);
 
-    const decodedCallbackState: OAuthCallbackState = JSON.parse(state);
-    try {
-      // If teamId is present, proxy to team endpoint
-      if (decodedCallbackState.teamId && decodedCallbackState.orgId) {
-        let url = "";
-        const apiUrl = this.config.get("api.url");
-        url = `${apiUrl}/organizations/${decodedCallbackState.orgId}/teams/${decodedCallbackState.teamId}/stripe/save`;
+    // Every return address below comes from the `state` query parameter, which the caller controls.
+    const result = await (async (): Promise<StripCredentialsSaveOutputResponseDto> => {
+      if (!state) {
+        throw new BadRequestException("Missing `state` query param");
+      }
 
-        const params: Record<string, string | undefined> = { state, code, error, error_description };
-        const headers = {
-          Authorization: `Bearer ${decodedCallbackState.accessToken}`,
-        };
-        try {
-          const response = await this.httpService.axiosRef.get(url, { params, headers });
-          const redirectUrl = response.data?.url || decodedCallbackState.onErrorReturnTo || "";
-          return { url: redirectUrl };
-        } catch (err) {
-          const fallbackUrl = decodedCallbackState.onErrorReturnTo || "";
-          return { url: fallbackUrl };
+      const decodedCallbackState: OAuthCallbackState = JSON.parse(state);
+      try {
+        // If teamId is present, proxy to team endpoint
+        if (decodedCallbackState.teamId && decodedCallbackState.orgId) {
+          let url = "";
+          const apiUrl = this.config.get("api.url");
+          url = `${apiUrl}/organizations/${decodedCallbackState.orgId}/teams/${decodedCallbackState.teamId}/stripe/save`;
+
+          const params: Record<string, string | undefined> = { state, code, error, error_description };
+          const headers = {
+            Authorization: `Bearer ${decodedCallbackState.accessToken}`,
+          };
+          try {
+            const response = await this.httpService.axiosRef.get(url, { params, headers });
+            const redirectUrl = response.data?.url || decodedCallbackState.onErrorReturnTo || "";
+            return { url: redirectUrl };
+          } catch (err) {
+            const fallbackUrl = decodedCallbackState.onErrorReturnTo || "";
+            return { url: fallbackUrl };
+          }
         }
-      }
 
-      // user-level fallback
-      const userId = await this.tokensRepository.getAccessTokenOwnerId(decodedCallbackState.accessToken);
+        // user-level fallback
+        const userId = await this.tokensRepository.getAccessTokenOwnerId(decodedCallbackState.accessToken);
 
-      // user cancels flow
-      if (error === "access_denied") {
-        return { url: getOnErrorReturnToValueFromQueryState(state) };
-      }
+        // user cancels flow
+        if (error === "access_denied") {
+          return { url: getOnErrorReturnToValueFromQueryState(state) };
+        }
 
-      if (error) {
-        throw new BadRequestException(stringify({ error, error_description }));
-      }
+        if (error) {
+          throw new BadRequestException(stringify({ error, error_description }));
+        }
 
-      if (!userId) {
-        throw new BadRequestException("Invalid Access token.");
-      }
+        if (!userId) {
+          throw new BadRequestException("Invalid Access token.");
+        }
 
-      return await this.stripeService.saveStripeAccount(decodedCallbackState, code, userId);
-    } catch (error) {
-      if (error instanceof Error) {
-        console.error(error.message);
+        return await this.stripeService.saveStripeAccount(decodedCallbackState, code, userId);
+      } catch (error) {
+        if (error instanceof Error) {
+          console.error(error.message);
+        }
+        return {
+          url: decodedCallbackState.onErrorReturnTo ?? "",
+        };
       }
-      return {
-        url: decodedCallbackState.onErrorReturnTo ?? "",
-      };
-    }
+    })();
+    return { ...result, url: safeCallbackRedirect(result.url) };
   }
 
   @Get("/check")

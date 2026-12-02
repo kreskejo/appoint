@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
 import { Skeleton } from "@calcom/ui/components/skeleton";
 import { CalendarToggleContainer } from "./CalendarToggleContainer";

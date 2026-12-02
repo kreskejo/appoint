@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { create } from "zustand";
+import { createWithEqualityFn as create } from "zustand/traditional";
 
 import dayjs from "@calcom/dayjs";
 

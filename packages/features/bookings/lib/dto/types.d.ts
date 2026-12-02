@@ -28,6 +28,11 @@ export type PlatformParams = {
   skipAvailabilityCheck?: boolean;
   skipEventLimitsCheck?: boolean;
   skipCalendarSyncTaskCreation?: boolean;
+  /**
+   * Trusted callers only (API v2 for an authenticated owner or host of the event type): the location of
+   * the request is taken although the event type does not offer it. Never set from request input.
+   */
+  allowUnlistedLocation?: boolean;
 };
 
 export type CreateBookingMeta = {
@@ -38,6 +43,8 @@ export type CreateBookingMeta = {
   forcedSlug?: string;
   noEmail?: boolean;
   traceContext?: TraceContext;
+  /** Uids of bookings the calling browser provably created (see handleNewBooking/bookingProof.ts). */
+  provenBookingUids?: string[];
 } & PlatformParams;
 
 export type BookingHandlerInput = {

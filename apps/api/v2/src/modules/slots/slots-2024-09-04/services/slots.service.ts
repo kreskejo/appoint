@@ -19,12 +19,12 @@ import {
   UnauthorizedException,
   UnprocessableEntityException,
 } from "@nestjs/common";
+import { MAX_RESERVATION_DAYS_AHEAD } from "@/modules/slots/lib/reservation-bounds";
 import { DateTime } from "luxon";
 import { z } from "zod";
 
 import { SlotFormat } from "@calcom/platform-enums";
 import { SchedulingType } from "@calcom/platform-libraries";
-import { validateRoundRobinSlotAvailability } from "@calcom/platform-libraries/slots";
 import type {
   GetSlotsInput_2024_09_04,
   GetSlotsInputWithRouting_2024_09_04,
@@ -39,6 +39,8 @@ const eventTypeMetadataSchema = z
   .nullable();
 
 const DEFAULT_RESERVATION_DURATION = 5;
+/** Minutes. A reservation bridges the time a booker needs to fill in the form, not days. */
+export const MAX_RESERVATION_DURATION = 24 * 60;
 
 type InternalSlotsQuery = InternalGetSlotsQuery | InternalGetSlotsQueryWithRouting;
 @Injectable()
@@ -92,18 +94,35 @@ export class SlotsService_2024_09_04 {
     return this.fetchAndFormatSlots(queryTransformed, query.format);
   }
 
-  async reserveSlot(input: ReserveSlotInput_2024_09_04, authUserId?: number) {
-    if (input.reservationDuration && !authUserId) {
+  /**
+   * How long a reservation is held is the caller's choice only for callers who are related to the event
+   * type, and never longer than MAX_RESERVATION_DURATION. Creating and updating a reservation share
+   * this rule; updating had none, so anybody could hold any slot for a year.
+   */
+  private assertReservationDurationAuthenticated(input: ReserveSlotInput_2024_09_04, authUserId?: number) {
+    if (input.reservationDuration === undefined || input.reservationDuration === null) return;
+
+    if (
+      !Number.isInteger(input.reservationDuration) ||
+      input.reservationDuration < 1 ||
+      input.reservationDuration > MAX_RESERVATION_DURATION
+    ) {
+      throw new BadRequestException(
+        `reservationDuration must be a whole number of minutes between 1 and ${MAX_RESERVATION_DURATION}`
+      );
+    }
+    if (!authUserId) {
       throw new UnauthorizedException(
         "reservationDuration can only be used for authenticated requests - use access token, api key or OAuth credentials"
       );
     }
+  }
 
-    const eventType = await this.eventTypeRepository.getEventTypeWithHosts(input.eventTypeId);
-    if (!eventType) {
-      throw new NotFoundException(`Event Type with ID=${input.eventTypeId} not found`);
-    }
-
+  private async assertCanSpecifyReservationDuration(
+    input: ReserveSlotInput_2024_09_04,
+    eventType: EventType,
+    authUserId?: number
+  ) {
     if (input.reservationDuration && authUserId) {
       const canSpecifyCustomReservationDuration = await this.canSpecifyCustomReservationDuration(
         authUserId,
@@ -115,6 +134,71 @@ export class SlotsService_2024_09_04 {
         );
       }
     }
+  }
+
+  /**
+   * A round-robin slot can be held as long as a host is left for it: no fixed host is booked at that
+   * time, and there are more rotating hosts without a booking than reservations already held.
+   */
+  private async assertRoundRobinSlotAvailable(
+    eventType: { id: number; hosts: { userId: number; isFixed: boolean }[] },
+    startDate: DateTime<true>,
+    endDate: DateTime<true>,
+    excludeReservationUid?: string
+  ) {
+    const bookedHostIds = new Set(
+      await this.slotsRepository.findActiveOverlappingBookingHostIds(
+        eventType.id,
+        startDate.toJSDate(),
+        endDate.toJSDate()
+      )
+    );
+    const fixedHosts = eventType.hosts.filter((host) => host.isFixed);
+    const rotatingHosts = eventType.hosts.filter((host) => !host.isFixed);
+
+    if (fixedHosts.some((host) => bookedHostIds.has(host.userId))) {
+      throw new UnprocessableEntityException(`Can't reserve a slot if the event is already booked.`);
+    }
+
+    if (rotatingHosts.length === 0) {
+      await this.checkSlotOverlap(eventType.id, startDate.toISO(), endDate.toISO(), excludeReservationUid);
+      return;
+    }
+
+    const freeHosts = rotatingHosts.filter((host) => !bookedHostIds.has(host.userId)).length;
+    const heldReservations = await this.slotsRepository.countOverlappingSlotReservations(
+      eventType.id,
+      startDate.toISO(),
+      endDate.toISO(),
+      excludeReservationUid
+    );
+    if (freeHosts - heldReservations < 1) {
+      throw new UnprocessableEntityException(
+        "No available hosts left for this time slot. Please choose a different time."
+      );
+    }
+  }
+
+  /** A slot that is over cannot be booked; see MAX_RESERVATION_DAYS_AHEAD for the other end. */
+  private assertSlotWithinBookableTime(startDate: DateTime, endDate: DateTime) {
+    const now = Date.now();
+    if (
+      endDate.toMillis() < now ||
+      startDate.toMillis() > now + MAX_RESERVATION_DAYS_AHEAD * 24 * 60 * 60 * 1000
+    ) {
+      throw new BadRequestException("The reserved slot is outside the bookable time.");
+    }
+  }
+
+  async reserveSlot(input: ReserveSlotInput_2024_09_04, authUserId?: number) {
+    this.assertReservationDurationAuthenticated(input, authUserId);
+
+    const eventType = await this.eventTypeRepository.getEventTypeWithHosts(input.eventTypeId);
+    if (!eventType) {
+      throw new NotFoundException(`Event Type with ID=${input.eventTypeId} not found`);
+    }
+
+    await this.assertCanSpecifyReservationDuration(input, eventType, authUserId);
 
     const startDate = DateTime.fromISO(input.slotStart, { zone: "utc" });
     if (!startDate.isValid) {
@@ -129,6 +213,7 @@ export class SlotsService_2024_09_04 {
     if (!endDate.isValid) {
       throw new BadRequestException("Invalid end date");
     }
+    this.assertSlotWithinBookableTime(startDate, endDate);
 
     const booking = await this.slotsRepository.findActiveOverlappingBooking(
       input.eventTypeId,
@@ -156,14 +241,7 @@ export class SlotsService_2024_09_04 {
     }
 
     if (isRoundRobinEvent) {
-      try {
-        await validateRoundRobinSlotAvailability(input.eventTypeId, startDate, endDate, eventType.hosts);
-      } catch (error) {
-        if (error instanceof Error) {
-          throw new UnprocessableEntityException(error?.message);
-        }
-        throw error;
-      }
+      await this.assertRoundRobinSlotAvailable(eventType, startDate, endDate);
     } else {
       await this.checkSlotOverlap(input.eventTypeId, startDate.toISO(), endDate.toISO());
     }
@@ -199,11 +277,17 @@ export class SlotsService_2024_09_04 {
     return this.slotsOutputService.getReservationSlotCreated(slot, reservationDuration);
   }
 
-  private async checkSlotOverlap(eventTypeId: number, startDate: string, endDate: string) {
+  private async checkSlotOverlap(
+    eventTypeId: number,
+    startDate: string,
+    endDate: string,
+    excludeReservationUid?: string
+  ) {
     const overlappingReservation = await this.slotsRepository.getOverlappingSlotReservation(
       eventTypeId,
       startDate,
-      endDate
+      endDate,
+      excludeReservationUid
     );
 
     if (overlappingReservation) {
@@ -268,7 +352,9 @@ export class SlotsService_2024_09_04 {
     return this.slotsOutputService.getReservationSlot(slot);
   }
 
-  async updateReservedSlot(input: ReserveSlotInput_2024_09_04, uid: string) {
+  async updateReservedSlot(input: ReserveSlotInput_2024_09_04, uid: string, authUserId?: number) {
+    this.assertReservationDurationAuthenticated(input, authUserId);
+
     const dbSlot = await this.slotsRepository.getByUid(uid);
     if (!dbSlot) {
       throw new NotFoundException(`Slot with uid=${uid} not found`);
@@ -278,6 +364,8 @@ export class SlotsService_2024_09_04 {
     if (!eventType) {
       throw new NotFoundException(`Event Type with ID=${input.eventTypeId} not found`);
     }
+
+    await this.assertCanSpecifyReservationDuration(input, eventType, authUserId);
 
     const startDate = DateTime.fromISO(input.slotStart, { zone: "utc" });
     if (!startDate.isValid) {
@@ -292,6 +380,7 @@ export class SlotsService_2024_09_04 {
     if (!endDate.isValid) {
       throw new BadRequestException("Invalid end date");
     }
+    this.assertSlotWithinBookableTime(startDate, endDate);
 
     const booking = await this.slotsRepository.findActiveOverlappingBooking(
       input.eventTypeId,
@@ -312,13 +401,19 @@ export class SlotsService_2024_09_04 {
     }
 
     const nonSeatedEventAlreadyBooked = !eventType.seatsPerTimeSlot && booking;
-    if (nonSeatedEventAlreadyBooked) {
+    const isRoundRobinEvent = eventType.schedulingType === SchedulingType.ROUND_ROBIN;
+    if (nonSeatedEventAlreadyBooked && !isRoundRobinEvent) {
       throw new UnprocessableEntityException(`Can't reserve a slot if the event is already booked.`);
     }
 
     const reservationDuration = input.reservationDuration ?? DEFAULT_RESERVATION_DURATION;
 
-    await this.checkSlotOverlap(input.eventTypeId, startDate.toISO(), endDate.toISO());
+    // The reservation that is being moved does not stand in its own way.
+    if (isRoundRobinEvent) {
+      await this.assertRoundRobinSlotAvailable(eventType, startDate, endDate, uid);
+    } else {
+      await this.checkSlotOverlap(input.eventTypeId, startDate.toISO(), endDate.toISO(), uid);
+    }
 
     const slot = await this.slotsRepository.updateSlot(
       eventType.id,

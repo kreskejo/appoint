@@ -9,6 +9,8 @@ const getUserBooking = async (uid: string) => {
       title: true,
       id: true,
       uid: true,
+      iCalUID: true,
+      iCalSequence: true,
       description: true,
       customInputs: true,
       smsReminderNumber: true,

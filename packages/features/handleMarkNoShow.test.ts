@@ -117,6 +117,7 @@ type DBBooking = {
   id: number;
   userId: number;
   noShowHost: boolean | null;
+  status?: string;
   startTime: Date;
   endTime: Date;
   title: string;
@@ -173,10 +174,12 @@ const createMockBooking = (overrides: {
   startTime?: Date;
   endTime?: Date;
   hasEventType?: boolean;
+  status?: string;
 }) => {
   const booking: DBBooking = {
     uid: overrides.uid,
     id: 1,
+    status: overrides.status ?? "ACCEPTED",
     userId: overrides.userId ?? 123,
     noShowHost: overrides.noShowHost ?? null,
     startTime: overrides.startTime ?? new Date(Date.now() - 3600000),
@@ -433,6 +436,26 @@ describe("handleMarkNoShow", () => {
 
       expect(result.noShowHost).toBe(true);
       expectBookingNoShowHostState(bookingUid, true);
+    });
+
+    it.each([
+      ["a meeting that has not started", { startTime: new Date(Date.now() + 21 * 24 * 3600000) }],
+      ["a cancelled booking", { status: "CANCELLED" }],
+    ])("should not mark the host as no-show through the public path for %s (F7)", async (_label, overrides) => {
+      const bookingUid = "test-booking-host-early";
+      createMockBooking({ uid: bookingUid, ...overrides });
+
+      await expect(handleMarkNoShow({ bookingUid, noShowHost: true })).rejects.toThrow();
+      expectBookingNoShowHostState(bookingUid, null);
+    });
+
+    it("should not let a signed-in user without access set the host flag (F7)", async () => {
+      const bookingUid = "test-booking-host-foreign";
+      createMockBooking({ uid: bookingUid });
+      mockDoesUserIdHaveAccessToBooking.mockResolvedValue(false);
+
+      await expect(handleMarkNoShow({ bookingUid, noShowHost: true, userId: 999 })).rejects.toThrow();
+      expectBookingNoShowHostState(bookingUid, null);
     });
 
     it("should unmark host as no-show", async () => {

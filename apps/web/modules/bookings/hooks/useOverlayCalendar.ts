@@ -1,13 +1,11 @@
-import { useEffect, useState } from "react";
-import { shallow } from "zustand/shallow";
-
 import dayjs from "@calcom/dayjs";
 import { useOverlayCalendarStore } from "@calcom/features/bookings/Booker/components/OverlayCalendar/store";
+import { useLocalSet } from "@calcom/features/bookings/Booker/hooks/useLocalSet";
 import type { ToggledConnectedCalendars } from "@calcom/features/bookings/Booker/types";
 import { useTimePreferences } from "@calcom/features/bookings/lib";
-
+import { useEffect, useState } from "react";
+import { shallow } from "zustand/shallow";
 import type { WrappedBookerPropsMain } from "../types";
-import { useLocalSet } from "@calcom/features/bookings/Booker/hooks/useLocalSet";
 
 export const useOverlayCalendar = ({
   connectedCalendars,
@@ -42,38 +40,45 @@ export const useOverlayCalendar = ({
 
   useEffect(() => {
     if (overlayBusyDates) {
-      const nowDate = dayjs();
-      const usersTimezoneDate = nowDate.tz(timezone);
-
-      const offset = (usersTimezoneDate.utcOffset() - nowDate.utcOffset()) / 60;
+      const shiftedToSelectedTz = (value: string | Date) => {
+        const date = dayjs(value);
+        const shift = (date.tz(timezone).utcOffset() - date.utcOffset()) / 60;
+        let out = date.add(shift, "hours");
+        // The shifted instant may cross a DST boundary in the browser tz; re-evaluate there once.
+        const shiftAtOut = (out.tz(timezone).utcOffset() - out.utcOffset()) / 60;
+        if (shiftAtOut !== shift) out = date.add(shiftAtOut, "hours");
+        return out.toDate();
+      };
 
       const offsettedArray = overlayBusyDates.map((item) => {
         return {
           ...item,
-          start: dayjs(item.start).add(offset, "hours").toDate(),
-          end: dayjs(item.end).add(offset, "hours").toDate(),
+          start: shiftedToSelectedTz(item.start),
+          end: shiftedToSelectedTz(item.end),
         };
       });
       setOverlayBusyDates(offsettedArray);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [overlayBusyDates]);
+  }, [overlayBusyDates, setOverlayBusyDates, timezone]);
 
   useEffect(() => {
     // Wait for the connected calendars to load, otherwise we'd initialise with nothing
-    if (connectedCalendars?.length && set.size === 0 && !initalised) {
-      // Start with the calendars the user checks for conflicts, that's what they consider themselves busy with
-      const defaultCalendars = connectedCalendars.flatMap((item) =>
-        (item.calendars ?? [])
-          .filter((cal) => cal.isSelected ?? cal.primary)
-          .map((cal) => ({ credentialId: item.credentialId, externalId: cal.externalId }))
-      );
-      defaultCalendars.forEach(addValue);
-      onToggleCalendar(new Set(defaultCalendars));
+    if (connectedCalendars?.length && !initalised) {
+      if (set.size === 0) {
+        // Start with the calendars the user checks for conflicts, that's what they consider themselves busy with
+        const defaultCalendars = connectedCalendars.flatMap((item) =>
+          (item.calendars ?? [])
+            .filter((cal) => cal.isSelected ?? cal.primary)
+            .map((cal) => ({ credentialId: item.credentialId, externalId: cal.externalId }))
+        );
+        defaultCalendars.forEach(addValue);
+        onToggleCalendar(new Set(defaultCalendars));
+      }
       setInitalised(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasItem, set, initalised]);
+  }, [connectedCalendars, set, initalised, addValue, onToggleCalendar]);
 
   const handleToggleConnectedCalendar = (externalCalendarId: string, credentialId: number): void => {
     const calendarsToLoad = toggleValue({

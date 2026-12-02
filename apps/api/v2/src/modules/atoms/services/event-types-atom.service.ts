@@ -22,12 +22,15 @@ import {
   type PublicEventType,
   TUpdateEventTypeInputSchema,
   updateEventType,
+  updateEventTypeInputKeys,
 } from "@calcom/platform-libraries/event-types";
 import type { PrismaClient } from "@calcom/prisma";
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { EventTypesService_2024_06_14 } from "@/platform/event-types/event-types_2024_06_14/services/event-types.service";
 import { systemBeforeFieldEmail } from "@/platform/event-types/event-types_2024_06_14/transformers";
+import { withPublicUserMetadata } from "@/lib/public-user-metadata";
 import { AtomsRepository } from "@/modules/atoms/atoms.repository";
+import { sanitizeAtomEventTypeUpdate } from "@/modules/atoms/services/event-type-update-guard";
 import { CredentialsRepository } from "@/modules/credentials/credentials.repository";
 import { MembershipsRepository } from "@/modules/memberships/memberships.repository";
 import { PrismaReadService } from "@/modules/prisma/prisma-read.service";
@@ -125,8 +128,27 @@ export class EventTypesAtomService {
     return getBulkUserEventTypes(userId);
   }
 
-  async updateEventType(eventTypeId: number, body: TUpdateEventTypeInputSchema, user: UserWithProfile) {
-    await this.eventTypeService.checkCanUpdateEventType(user.id, eventTypeId, body.scheduleId);
+  async updateEventType(
+    eventTypeId: number,
+    rawBody: TUpdateEventTypeInputSchema,
+    user: UserWithProfile
+  ) {
+    // The body arrives as plain JSON without a DTO class, so the global ValidationPipe cannot
+    // whitelist it. Reject keys the update schema does not know before they reach Prisma.
+    const unknownKeys = Object.keys(rawBody ?? {}).filter((key) => !updateEventTypeInputKeys.includes(key));
+    if (unknownKeys.length > 0) {
+      throw new BadRequestException(`Unknown event type fields: ${unknownKeys.join(", ")}`);
+    }
+
+    await this.eventTypeService.checkCanUpdateEventType(user.id, eventTypeId, rawBody.scheduleId);
+
+    // Known key names are not enough: the schema also knows the fields that say whom the event type
+    // belongs to and who its hosts are. See sanitizeAtomEventTypeUpdate.
+    const body = sanitizeAtomEventTypeUpdate(rawBody, {
+      callerId: user.id,
+      assignableUserIds: await this.getAssignableUserIds(eventTypeId),
+    });
+    await this.eventTypeService.checkUserOwnsSchedule(user.id, body.instantMeetingSchedule);
     const eventTypeUser = await this.eventTypeService.getUserToUpdateEvent(user);
     const bookingFields = body.bookingFields ? [...body.bookingFields] : undefined;
 
@@ -164,6 +186,24 @@ export class EventTypesAtomService {
     }
 
     return eventType;
+  }
+
+  /** Accepted members of the event type's team and of that team's organization; null without a team. */
+  private async getAssignableUserIds(eventTypeId: number): Promise<Set<number> | null> {
+    const eventType = await this.dbRead.prisma.eventType.findUnique({
+      where: { id: eventTypeId },
+      select: { teamId: true, team: { select: { parentId: true } } },
+    });
+    if (!eventType?.teamId) return null;
+
+    const teamIds = [eventType.teamId, eventType.team?.parentId].filter(
+      (id): id is number => typeof id === "number"
+    );
+    const memberships = await this.dbRead.prisma.membership.findMany({
+      where: { teamId: { in: teamIds }, accepted: true },
+      select: { userId: true },
+    });
+    return new Set(memberships.map((membership) => membership.userId));
   }
 
   async checkTeamOwnsEventType(userId: number, eventTypeId: number, teamId: number) {
@@ -424,7 +464,7 @@ export class EventTypesAtomService {
         throw new NotFoundException(`Event type with slug ${eventSlug} not found`);
       }
 
-      return event;
+      return withPublicUserMetadata(event);
     } catch (err) {
       if (err instanceof Error) {
         throw new NotFoundException(err.message);

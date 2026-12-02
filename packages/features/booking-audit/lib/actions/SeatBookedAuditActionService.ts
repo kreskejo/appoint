@@ -90,8 +90,6 @@ export class SeatBookedAuditActionService implements IAuditActionService {
   }
 }
 
-export type SeatBookedAuditData = z.infer<typeof fieldsSchemaV1>;
-
 export type SeatBookedAuditDisplayData = {
   seatReferenceUid: string;
   attendeeEmail: string;

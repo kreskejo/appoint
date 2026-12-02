@@ -4,7 +4,7 @@ test.describe.configure({ mode: "parallel" });
 
 test.afterEach(({ users }) => users.deleteAll());
 
-test.describe("AppListCard", async () => {
+test.describe("AppListCard", () => {
   test("should remove the highlight from the URL", async ({ page, users }) => {
     const user = await users.create({});
     await user.apiLogin();

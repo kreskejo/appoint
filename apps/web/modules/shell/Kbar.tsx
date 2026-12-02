@@ -1,3 +1,5 @@
+import type { JSX } from "react";
+import { helpUrl } from "@calcom/lib/constants";
 import { useSession } from "next-auth/react";
 
 import { appStoreMetadata } from "@calcom/app-store/appStoreMetaData";
@@ -425,12 +427,12 @@ function renderResultItem(item: string | Action, active: boolean, t: (key: strin
 
 function NoResultsFound({ searchQuery }: { searchQuery: string }): JSX.Element {
   const { t } = useLocale();
-  const helpUrl = `https://cal.com/help/welcome?search=${encodeURIComponent(searchQuery)}`;
+  const helpDeskUrl = helpUrl(`welcome?search=${encodeURIComponent(searchQuery)}`);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Enter") {
-        window.open(helpUrl, "_blank", "noopener,noreferrer");
+      if (event.key === "Enter" && helpDeskUrl) {
+        window.open(helpDeskUrl, "_blank", "noopener,noreferrer");
       }
     };
 
@@ -438,20 +440,22 @@ function NoResultsFound({ searchQuery }: { searchQuery: string }): JSX.Element {
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [helpUrl]);
+  }, [helpDeskUrl]);
 
   return (
     <div className="px-4 py-6 text-center">
       <p className="mb-3 text-sm text-subtle">{t("kbar_no_results_found")}</p>
-      <a
-        href={helpUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex items-center justify-center gap-2 text-emphasis text-sm transition hover:text-default">
-        <ExternalLinkIcon className="h-4 w-4" />
-        {t("kbar_search_help_desk_prefix")} <span className="underline">&quot;{searchQuery}&quot;</span>{" "}
-        {t("kbar_search_help_desk_suffix")}
-      </a>
+      {helpDeskUrl && (
+        <a
+          href={helpDeskUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-center gap-2 text-emphasis text-sm transition hover:text-default">
+          <ExternalLinkIcon className="h-4 w-4" />
+          {t("kbar_search_help_desk_prefix")} <span className="underline">&quot;{searchQuery}&quot;</span>{" "}
+          {t("kbar_search_help_desk_suffix")}
+        </a>
+      )}
     </div>
   );
 }

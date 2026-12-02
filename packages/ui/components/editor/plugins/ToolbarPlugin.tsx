@@ -14,7 +14,8 @@ import { $createHeadingNode, $isHeadingNode } from "@lexical/rich-text";
 import { $isAtNodeEnd, $wrapNodes } from "@lexical/selection";
 import { $getNearestNodeOfType, mergeRegister } from "@lexical/utils";
 import classNames from "classnames";
-import type { EditorState, GridSelection, LexicalEditor, NodeSelection, RangeSelection } from "lexical";
+import { normalizeEditorHtml } from "../normalizeEditorHtml";
+import type { BaseSelection, EditorState, LexicalEditor, RangeSelection } from "lexical";
 import {
   $createParagraphNode,
   $getRoot,
@@ -88,7 +89,7 @@ function FloatingLinkEditor({ editor }: { editor: LexicalEditor }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [linkUrl, setLinkUrl] = useState("");
   const [isEditMode, setEditMode] = useState(true);
-  const [lastSelection, setLastSelection] = useState<RangeSelection | NodeSelection | GridSelection | null>(
+  const [lastSelection, setLastSelection] = useState<BaseSelection | null>(
     null
   );
 
@@ -409,7 +410,9 @@ export default function ToolbarPlugin(props: TextEditorProps) {
 
         editor.registerUpdateListener(({ editorState, prevEditorState }) => {
           editorState.read(() => {
-            const textInHtml = $generateHtmlFromNodes(editor).replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+            const textInHtml = normalizeEditorHtml($generateHtmlFromNodes(editor))
+              .replace(/&lt;/g, "<")
+              .replace(/&gt;/g, ">");
             props.setText(
               textInHtml.replace(
                 /<p\s+class="editor-paragraph"[^>]*>\s*<br>\s*<\/p>/g,

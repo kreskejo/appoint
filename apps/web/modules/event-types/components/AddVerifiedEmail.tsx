@@ -43,12 +43,14 @@ const AddVerifiedEmail = ({ username, showToast }: AddVerifiedEmailProps) => {
   const { handleVerifyEmail } = verifyEmail;
 
   const verifyCode = useVerifyCode({
-    onSuccess: async () => {
+    onSuccess: async (_isVerified, verified) => {
       setIsEmailVerificationModalVisible(false);
       setVerifiedEmail("");
 
+      // The server checks the code again before it stores the address as verified.
       await addVerifiedEmail({
         email: verifiedEmail,
+        code: verified?.code ?? "",
       });
     },
   });

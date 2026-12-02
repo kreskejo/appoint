@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useAtomsContext } from "@calcom/atoms/hooks/useAtomsContext";
 import { AppRouterI18nContext } from "@calcom/web/app/AppRouterI18nProvider";
 import { CustomI18nContext } from "@calcom/web/app/CustomI18nProvider";
+import { i18nDefaultVariables } from "@calcom/i18n/brand";
 
 type useLocaleReturnType = {
   i18n: i18n;
@@ -50,6 +51,7 @@ export const useLocale = (): useLocaleReturnType => {
             [ns]: translations,
           },
         },
+        interpolation: { defaultVariables: i18nDefaultVariables },
       });
 
       serverI18nInstances.set(instanceKey, {

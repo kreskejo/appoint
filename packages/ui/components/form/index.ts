@@ -23,5 +23,6 @@ export { BooleanToggleGroup, BooleanToggleGroupField, ToggleGroup } from "./togg
 export { DatePicker } from "./datepicker";
 export { Steps } from "./step";
 export { WizardForm } from "./wizard";
+export type { WizardFormProps, WizardStep } from "./wizard";
 export { default as ColorPicker } from "./color-picker/colorpicker";
 export { SettingsToggle, Switch } from "./switch";

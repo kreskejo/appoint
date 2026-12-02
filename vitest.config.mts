@@ -43,8 +43,10 @@ function getTestExclude() {
   const baseExclude = [
     "**/node_modules/**",
     "**/dist/**",
+    // Build output; a production build would otherwise leave compiled test files here.
+    "**/.next/**",
+    // API v2 has its own jest setup.
     "apps/api/v2/**/*.spec.ts",
-    "__checks__/**/*.spec.ts",
   ];
   if (isIntegrationMode || isTimezoneMode) {
     return [...baseExclude, "packages/embeds/**/*"];
@@ -54,6 +56,9 @@ function getTestExclude() {
 
 export default defineConfig({
   plugins: [react()],
+  // Vite 8 transforms with Oxc, which does not read `experimentalDecorators` from the packages' tsconfig.
+  // The cache decorators are TypeScript's legacy kind.
+  oxc: { decorator: { legacy: true } },
   resolve: {
     alias: [
       // Mock generated files that may not exist in CI (must come before general aliases)

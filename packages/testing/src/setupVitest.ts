@@ -1,11 +1,23 @@
 import process from "node:process";
 import type { CalendarService } from "@calcom/types/Calendar";
-import matchers from "@testing-library/jest-dom/matchers";
+import * as matchers from "@testing-library/jest-dom/matchers";
 import ResizeObserver from "resize-observer-polyfill";
-import { expect, vi } from "vitest";
+import { afterAll, afterEach, expect, vi } from "vitest";
 import createFetchMock from "vitest-fetch-mock";
 
+// jsdom has no layout, so a Range cannot report a rectangle. The rich text editor asks for one when
+// the selection moves; without this it throws after the test that triggered it has already finished.
+if (typeof Range !== "undefined" && !Range.prototype.getBoundingClientRect) {
+  const emptyRect = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) };
+  Range.prototype.getBoundingClientRect = () => emptyRect as DOMRect;
+  Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
+}
+
 global.ResizeObserver = ResizeObserver;
+// jsdom does not implement it; the command menu scrolls its selected item into view.
+if (typeof Element !== "undefined") {
+  Element.prototype.scrollIntoView = () => undefined;
+}
 
 if (typeof window !== "undefined") {
   Object.defineProperty(window, "matchMedia", {
@@ -28,6 +40,14 @@ const fetchMocker = createFetchMock(vi);
 
 // sets globalThis.fetch and globalThis.fetchMock to our mocked version
 fetchMocker.enableMocks();
+
+// Requests to user-supplied URLs (webhooks, calendar feeds, CalDAV, ...) go through safeFetch, which
+// opens its own sockets. In unit tests they are handed to the (mocked) global fetch instead, so tests
+// keep observing them there. The key is SAFE_FETCH_TEST_TRANSPORT_KEY of @calcom/lib/ssrfSafeFetch.
+(globalThis as unknown as Record<symbol, unknown>)[Symbol.for("calcom.ssrfSafeFetch.testTransport")] = (
+  url: string,
+  init: RequestInit
+) => globalThis.fetch(url, init);
 
 expect.extend(matchers);
 
@@ -206,8 +226,47 @@ vi.mock("@calcom/app-store/crm.apps.generated", () => ({
   },
 }));
 
-if (!process.env.INTEGRATION_TESTS) {
-  vi.mock("@calcom/app-store/salesforce/lib/graphql/documents/queries", () => ({
-    GetAccountRecordsForRRSkip: {},
-  }));
+// vi.mock is hoisted and has to stand at the top level, so the condition moved into the factory: the
+// integration tests get the real module.
+vi.mock("@calcom/app-store/salesforce/lib/graphql/documents/queries", async (importOriginal) =>
+  process.env.INTEGRATION_TESTS ? await importOriginal() : { GetAccountRecordsForRRSkip: {} }
+);
+
+/**
+ * jsdom runs animation frames from a timer. If a component scheduled a frame and the test file ends
+ * before it ran, the timer fires after jsdom has closed the window and throws
+ * "Cannot read properties of null (reading '_location')", which fails the whole run although every
+ * test passed. Which file it hits depends on timing. Frames are therefore tracked in every
+ * jsdom test file and the pending ones are cancelled after each test and before the file ends.
+ */
+if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+  const pendingFrames = new Set<number>();
+  const originalRequest = window.requestAnimationFrame.bind(window);
+  const originalCancel = window.cancelAnimationFrame.bind(window);
+
+  const trackedRequest = (callback: FrameRequestCallback): number => {
+    const id = originalRequest((time) => {
+      pendingFrames.delete(id);
+      callback(time);
+    });
+    pendingFrames.add(id);
+    return id;
+  };
+  const trackedCancel = (id: number): void => {
+    pendingFrames.delete(id);
+    originalCancel(id);
+  };
+
+  window.requestAnimationFrame = trackedRequest;
+  window.cancelAnimationFrame = trackedCancel;
+  globalThis.requestAnimationFrame = trackedRequest;
+  globalThis.cancelAnimationFrame = trackedCancel;
+
+  const cancelPendingFrames = () => {
+    for (const id of Array.from(pendingFrames)) originalCancel(id);
+    pendingFrames.clear();
+  };
+
+  afterEach(cancelPendingFrames);
+  afterAll(cancelPendingFrames);
 }

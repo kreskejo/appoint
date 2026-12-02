@@ -22,6 +22,7 @@ import { setupAndTeardown } from "@calcom/testing/lib/bookingScenario/setupAndTe
 import { describe, test, vi, expect } from "vitest";
 
 import { appStoreMetadata } from "@calcom/app-store/apps.metadata.generated";
+import EventManager from "@calcom/features/bookings/lib/EventManager";
 import * as emailManager from "@calcom/emails/email-manager";
 import { ErrorCode } from "@calcom/lib/errorCodes";
 import { SchedulingType } from "@calcom/prisma/enums";
@@ -30,11 +31,13 @@ import { BookingStatus } from "@calcom/prisma/enums";
 import { getNewBookingHandler } from "../../handleNewBooking/test/getNewBookingHandler";
 import * as handleSeatsModule from "../handleSeats";
 
+// Was written inside a describe block; vitest hoists it to the top either way.
+vi.mock("./handleSeats");
+
 describe("handleSeats", () => {
   setupAndTeardown();
 
   describe("Correct parameters being passed into handleSeats from handleNewBooking", () => {
-    vi.mock("./handleSeats");
 
     test("On new booking handleSeats is not called", async () => {
       const handleNewBooking = getNewBookingHandler();
@@ -339,6 +342,9 @@ describe("handleSeats", () => {
         bookingData: mockBookingData,
       });
 
+      expect(await prismaMock.booking.findUnique({ where: { uid: bookingUid } })).toMatchObject({
+        status: BookingStatus.ACCEPTED,
+      });
       const handleSeatsCall = spy.mock.calls[0][0];
 
       expect(handleSeatsCall).toEqual(
@@ -745,7 +751,7 @@ describe("handleSeats", () => {
           handleNewBooking({
             bookingData: mockBookingData,
           })
-        ).rejects.toThrowError(ErrorCode.AlreadySignedUpForBooking);
+        ).rejects.toThrow(ErrorCode.AlreadySignedUpForBooking);
       });
 
       test("If event is already full, fail", async () => {
@@ -867,7 +873,7 @@ describe("handleSeats", () => {
           handleNewBooking({
             bookingData: mockBookingData,
           })
-        ).rejects.toThrowError(ErrorCode.BookingSeatsFull);
+        ).rejects.toThrow(ErrorCode.BookingSeatsFull);
       });
 
       test("Verify Seat Availability Calculation Based on Booked Seats, Not Total Attendees", async () => {
@@ -1862,7 +1868,7 @@ describe("handleSeats", () => {
       });
     });
 
-    describe("Canceling a booking", async () => {
+    describe("Canceling a booking", () => {
       test("When canceling a booking, only remove that single attendee", async () => {
         const handleCancelBooking = (await import("@calcom/features/bookings/lib/handleCancelBooking"))
           .default;
@@ -2315,7 +2321,7 @@ describe("handleSeats", () => {
         expect(bookingSeats).toHaveLength(3);
       });
 
-      test("When rescheduling to existing booking, merge attendees ", async () => {
+      test.each([true, false])("merges seats (provider succeeds: %s)", async (providerSucceeds) => {
         const handleNewBooking = getNewBookingHandler();
 
         const booker = getBooker({
@@ -2483,19 +2489,26 @@ describe("handleSeats", () => {
           },
         });
 
-        const rescheduledBooking = await handleNewBooking({
-          bookingData: mockBookingData,
-          userId: organizer.id,
-        });
-
-        // Ensure that the booking has been moved
-        expect(rescheduledBooking?.startTime).toEqual(new Date(secondBookingStartTime));
-        expect(rescheduledBooking?.endTime).toEqual(new Date(secondBookingEndTime));
+        const provider = vi.spyOn(EventManager.prototype, "reschedule");
+        if (!providerSucceeds) provider.mockRejectedValueOnce(new Error("Calendar unavailable"));
+        try {
+          const result = handleNewBooking({ bookingData: mockBookingData, userId: organizer.id });
+          if (providerSucceeds) {
+            await expect(result).resolves.toMatchObject({
+              startTime: new Date(secondBookingStartTime),
+              endTime: new Date(secondBookingEndTime),
+            });
+          } else {
+            await expect(result).rejects.toThrow("Calendar unavailable");
+          }
+        } finally {
+          provider.mockRestore();
+        }
 
         // Ensure that the attendees are still a part of the event
         const attendees = await prismaMock.attendee.findMany({
           where: {
-            bookingId: rescheduledBooking?.id,
+            bookingId: secondBookingId,
           },
         });
 
@@ -2504,7 +2517,7 @@ describe("handleSeats", () => {
         // Ensure that the bookingSeats are still a part of the event
         const bookingSeats = await prismaMock.bookingSeat.findMany({
           where: {
-            bookingId: rescheduledBooking?.id,
+            bookingId: secondBookingId,
           },
         });
 
@@ -2696,7 +2709,7 @@ describe("handleSeats", () => {
             bookingData: mockBookingData,
             userId: organizer.id,
           })
-        ).rejects.toThrowError(ErrorCode.NotEnoughAvailableSeats);
+        ).rejects.toThrow(ErrorCode.NotEnoughAvailableSeats);
       });
 
       test("When trying to reschedule in a non-available slot, throw an error", async () => {
@@ -2839,7 +2852,7 @@ describe("handleSeats", () => {
             bookingData: mockBookingData,
             userId: organizer.id,
           })
-        ).rejects.toThrowError(ErrorCode.NoAvailableUsersFound);
+        ).rejects.toThrow(ErrorCode.NoAvailableUsersFound);
       });
     });
 

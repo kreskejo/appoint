@@ -7,7 +7,7 @@
   "variant": "analytics",
   "categories": ["analytics"],
   "publisher": "Cal.com, Inc.",
-  "email": "help@cal.com",
+  "email": "support@example.com",
   "description": "Twipla.com, formerly known as Visitor Analytics, is a website intelligence platform that helps you understand how visitors interact with your website.",
   "extendsFeature": "EventType",
   "appData": {

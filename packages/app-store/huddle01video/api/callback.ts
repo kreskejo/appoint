@@ -11,6 +11,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const session = await getServerSession({ req });
 
   const state = decodeOAuthState(req);
+  if (!state) {
+    return res.status(401).json({ message: "Invalid OAuth state" });
+  }
 
   if (!session) {
     return res.status(401).json({ message: "Unauthorized" });

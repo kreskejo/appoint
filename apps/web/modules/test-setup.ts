@@ -1,10 +1,12 @@
-import matchers from "@testing-library/jest-dom/matchers";
+import * as matchers from "@testing-library/jest-dom/matchers";
 import React from "react";
 import ResizeObserver from "resize-observer-polyfill";
 import { afterEach, expect, vi } from "vitest";
 
 global.React = React;
 global.ResizeObserver = ResizeObserver;
+// jsdom does not implement it; the command menu scrolls its selected item into view.
+Element.prototype.scrollIntoView = () => undefined;
 expect.extend(matchers);
 
 Object.defineProperty(window, "matchMedia", {

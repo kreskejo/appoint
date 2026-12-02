@@ -1,23 +1,32 @@
-import { describe, expect, it, beforeEach, afterEach } from "vitest";
-import { vi } from "vitest";
-
+import getWebhooks from "@calcom/features/webhooks/lib/getWebhooks";
+import sendPayload from "@calcom/features/webhooks/lib/sendPayload";
+import logger from "@calcom/lib/logger";
 import prisma from "@calcom/prisma";
-
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { outOfOfficeCreateOrUpdate } from "./outOfOfficeCreateOrUpdate.handler";
 
-vi.mock("@calcom/prisma", () => {
-  const mockObj = {
-    outOfOfficeEntry: {
-      findFirst: vi.fn(),
-      findUnique: vi.fn(),
-      upsert: vi.fn(),
-    },
-  };
-  return {
-    default: mockObj,
-    prisma: mockObj,
-  };
-});
+const prismaModuleMock = vi.hoisted(() => ({
+  user: { findUnique: vi.fn() },
+  outOfOfficeEntry: {
+    findFirst: vi.fn(),
+    findUnique: vi.fn(),
+    upsert: vi.fn(),
+  },
+  outOfOfficeReason: {
+    findUnique: vi.fn(),
+  },
+  membership: {
+    findMany: vi.fn(),
+  },
+}));
+
+vi.mock("@calcom/prisma", () => ({
+  default: prismaModuleMock,
+  prisma: prismaModuleMock,
+}));
+
+vi.mock("@calcom/features/webhooks/lib/getWebhooks", () => ({ default: vi.fn() }));
+vi.mock("@calcom/features/webhooks/lib/sendPayload", () => ({ default: vi.fn() }));
 
 // Setup mocks to control the implementations
 const prismaMock = {
@@ -105,44 +114,111 @@ describe("outOfOfficeCreateOrUpdate", () => {
       input,
     });
 
-    expect(prisma.outOfOfficeEntry.findFirst).toHaveBeenNthCalledWith(1, {
-      select: {
-        toUserId: true,
-        userId: true,
-      },
+    expect(prisma.outOfOfficeEntry.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.outOfOfficeEntry.findFirst).toHaveBeenCalledWith({
+      where: { userId: mockUser.id, start: startTimeUtc, end: endTimeUtc },
+    });
+    expect(prisma.outOfOfficeEntry.upsert).toHaveBeenCalled();
+  });
+
+  it("blocks an overlapping redirect from its recipient back to the sender", async () => {
+    prismaModuleMock.user.findUnique.mockResolvedValue({ id: 9 });
+    prismaModuleMock.outOfOfficeEntry.findFirst.mockResolvedValueOnce({ id: 1 });
+    const date = new Date("2025-03-29T00:00:00.000Z");
+    await expect(
+      outOfOfficeCreateOrUpdate({
+        ctx: { user: mockUser },
+        input: {
+          dateRange: { startDate: date, endDate: date },
+          startDateOffset: 0,
+          endDateOffset: 0,
+          reasonId: 1,
+          notes: "",
+          toTeamUserId: 9,
+        },
+      })
+    ).rejects.toThrow("booking_redirect_infinite_not_allowed");
+    expect(prisma.outOfOfficeEntry.findFirst).toHaveBeenCalledWith({
+      select: { id: true },
       where: {
-        OR: [
-          {
-            AND: [
-              {
-                start: {
-                  lte: endTimeUtc,
-                },
-              },
-              {
-                end: {
-                  gte: startTimeUtc,
-                },
-              },
-            ],
-          },
-          {
-            AND: [
-              {
-                start: {
-                  gte: startTimeUtc,
-                },
-              },
-              {
-                end: {
-                  lte: endTimeUtc,
-                },
-              },
-            ],
-          },
-        ],
-        toUserId: 4,
+        userId: 9,
+        toUserId: mockUser.id,
+        start: { lte: "2025-03-29T23:59:59.999Z" },
+        end: { gte: date.toISOString() },
       },
+    });
+  });
+
+  describe("OOO_CREATED webhooks", () => {
+    const input = {
+      dateRange: {
+        startDate: new Date("2024-11-25T00:00:00.000Z"),
+        endDate: new Date("2024-11-26T00:00:00.000Z"),
+      },
+      startDateOffset: 0,
+      endDateOffset: 0,
+      reasonId: 1,
+      notes: "",
+      toTeamUserId: null,
+    };
+
+    beforeEach(() => {
+      const oooEntry = {
+        id: 1,
+        uuid: "ooo-uuid",
+        start: new Date("2024-11-25T00:00:00.000Z"),
+        end: new Date("2024-11-26T23:59:59.999Z"),
+        createdAt: new Date("2024-11-22T03:23:45Z"),
+        updatedAt: new Date("2024-11-22T03:23:45Z"),
+        notes: "",
+      };
+      prismaModuleMock.outOfOfficeEntry.upsert.mockResolvedValue(oooEntry);
+      prismaModuleMock.outOfOfficeEntry.findUnique.mockResolvedValue(oooEntry);
+      prismaModuleMock.outOfOfficeReason.findUnique.mockResolvedValue({ reason: "vacation", emoji: "🏝️" });
+      prismaModuleMock.membership.findMany.mockResolvedValue([]);
+      vi.mocked(getWebhooks).mockResolvedValue([
+        {
+          id: "webhook-1",
+          subscriberUrl: "https://example.com/webhook",
+          payloadTemplate: null,
+          appId: null,
+          secret: "secret",
+          time: null,
+          timeUnit: null,
+          eventTriggers: ["OOO_CREATED"],
+          version: "2021-10-20",
+        },
+      ]);
+    });
+
+    it("waits for webhook delivery before returning", async () => {
+      let delivered = false;
+      vi.mocked(sendPayload).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => {
+              delivered = true;
+              resolve({ ok: true, status: 200 });
+            }, 10);
+          })
+      );
+
+      await outOfOfficeCreateOrUpdate({ ctx: { user: mockUser }, input });
+
+      expect(sendPayload).toHaveBeenCalledTimes(1);
+      expect(delivered).toBe(true);
+    });
+
+    it("logs a failed webhook delivery instead of throwing", async () => {
+      const loggerErrorSpy = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+      vi.mocked(sendPayload).mockRejectedValue(new Error("webhook endpoint unreachable"));
+
+      await expect(outOfOfficeCreateOrUpdate({ ctx: { user: mockUser }, input })).resolves.toEqual({});
+
+      expect(loggerErrorSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/OOO_CREATED.*ooo uuid: ooo-uuid/),
+        expect.stringContaining("webhook endpoint unreachable")
+      );
     });
   });
 });

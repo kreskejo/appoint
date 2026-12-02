@@ -23,7 +23,7 @@ yarn app-store create \
   --template link-as-an-app \
   --category other \
   --publisher "Cal.com, Inc." \
-  --email "support@cal.com" \
+  --email "support@example.com" \
   --external-link-url "https://example.com/signup"
 ```
 
@@ -38,7 +38,7 @@ yarn app-store create \
   --template basic \
   --category other \
   --publisher "Cal.com, Inc." \
-  --email "support@cal.com"
+  --email "support@example.com"
 ```
 
 ### Booking Pages Tag (Analytics)
@@ -52,7 +52,7 @@ yarn app-store create \
   --template booking-pages-tag \
   --category analytics \
   --publisher "Cal.com, Inc." \
-  --email "support@cal.com"
+  --email "support@example.com"
 ```
 
 ### Event Type App Card
@@ -66,7 +66,7 @@ yarn app-store create \
   --template event-type-app-card \
   --category other \
   --publisher "Cal.com, Inc." \
-  --email "support@cal.com"
+  --email "support@example.com"
 ```
 
 ### Event Type Location Video (Static)
@@ -80,7 +80,7 @@ yarn app-store create \
   --template event-type-location-video-static \
   --category conferencing \
   --publisher "Cal.com, Inc." \
-  --email "support@cal.com"
+  --email "support@example.com"
 ```
 
 ### General App Settings
@@ -94,7 +94,7 @@ yarn app-store create \
   --template general-app-settings \
   --category other \
   --publisher "Cal.com, Inc." \
-  --email "support@cal.com"
+  --email "support@example.com"
 ```
 
 ## Flags Reference

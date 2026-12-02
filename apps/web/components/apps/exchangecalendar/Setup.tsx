@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
+import type { Resolver } from "react-hook-form";
 import { Toaster } from "sonner";
 import z from "zod";
 
@@ -45,7 +46,7 @@ export default function ExchangeSetup() {
       authenticationMethod: ExchangeAuthentication.NTLM,
       exchangeVersion: ExchangeVersion.Exchange2016,
     },
-    resolver: zodResolver(schema),
+    resolver: zodResolver(schema) as unknown as Resolver<IFormData>,
   });
   const authenticationMethod = form.watch("authenticationMethod");
   const authenticationMethods = [

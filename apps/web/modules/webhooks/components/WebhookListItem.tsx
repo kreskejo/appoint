@@ -1,6 +1,6 @@
 "use client";
 
-import { getWebhookVersionLabel } from "@calcom/features/webhooks/lib/constants";
+import { getWebhookVersionDocsUrl, getWebhookVersionLabel } from "@calcom/features/webhooks/lib/constants";
 import type { Webhook } from "@calcom/features/webhooks/lib/dto/types";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
 import { trpc } from "@calcom/trpc/react";
@@ -56,6 +56,7 @@ export default function WebhookListItem(props: {
   const { t } = useLocale();
   const utils = trpc.useUtils();
   const { webhook } = props;
+  const docsUrl = getWebhookVersionDocsUrl(webhook.version);
   const [active, setActive] = useState(webhook.active);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [badgesExpanded, setBadgesExpanded] = useState(false);
@@ -133,25 +134,27 @@ export default function WebhookListItem(props: {
                     </TooltipTrigger>
                     <TooltipPopup>{t("webhook_version")}</TooltipPopup>
                   </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <a
-                          className="relative flex h-5 items-center justify-center px-2 sm:h-4.5"
-                          href={`https://cal.com/docs/developing/guides/automation/webhooks#${webhook.version}`}
-                          rel="noopener noreferrer"
-                          target="_blank"
-                        />
-                      }>
-                      <span className="sr-only">{t("webhook_version_docs")}</span>
-                      <ExternalLinkIcon aria-hidden="true" className="size-3.5 shrink-0 sm:size-3" />
-                    </TooltipTrigger>
-                    <TooltipPopup>
-                      {t("webhook_version_docs", {
-                        version: getWebhookVersionLabel(webhook.version),
-                      })}
-                    </TooltipPopup>
-                  </Tooltip>
+                  {docsUrl && (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <a
+                            className="relative flex h-5 items-center justify-center px-2 sm:h-4.5"
+                            href={docsUrl}
+                            rel="noopener noreferrer"
+                            target="_blank"
+                          />
+                        }>
+                        <span className="sr-only">{t("webhook_version_docs")}</span>
+                        <ExternalLinkIcon aria-hidden="true" className="size-3.5 shrink-0 sm:size-3" />
+                      </TooltipTrigger>
+                      <TooltipPopup>
+                        {t("webhook_version_docs", {
+                          version: getWebhookVersionLabel(webhook.version),
+                        })}
+                      </TooltipPopup>
+                    </Tooltip>
+                  )}
                 </TooltipProvider>
               </div>
             </div>

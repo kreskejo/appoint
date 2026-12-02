@@ -216,6 +216,8 @@ describe("Event types Endpoints", () => {
         email: `event-types-2024-06-14-system-admin-${randomString()}@api.com`,
         username: `event-types-2024-06-14-system-admin-${randomString()}`,
         role: "ADMIN",
+        // An instance administrator with a password login only acts as one with two-factor authentication.
+        twoFactorEnabled: true,
       });
       const { keyString: adminKeyString } = await apiKeysRepositoryFixture.createApiKey(
         systemAdminUser.id,
@@ -2696,9 +2698,9 @@ describe("Event types Endpoints", () => {
           });
       });
 
-      it("should create event type with cal video settings", async () => {
+      it("should create event type with Appoint Video settings", async () => {
         const body: CreateEventTypeInput_2024_06_14 = {
-          title: "event type with cal video settings",
+          title: "event type with Appoint Video settings",
           slug: "event-type-with-cal-video-settings",
           lengthInMinutes: 60,
           calVideoSettings: {

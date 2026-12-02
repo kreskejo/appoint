@@ -1,5 +1,6 @@
 "use client";
 
+import { SUPPORT_MAIL_ADDRESS } from "@calcom/lib/constants";
 import { useLayoutEffect } from "react";
 
 import "@calcom/embed-core/src/embed-iframe";
@@ -70,7 +71,7 @@ export const ErrorPage: React.FC<Props> = (props) => {
   return (
     <>
       <div className="bg-subtle flex h-screen">
-        <div className="rtl: bg-default m-auto rounded-md p-10 text-right ltr:text-left">
+        <div className="bg-default m-auto rounded-md p-10 text-right ltr:text-left">
           <h1 className="font-cal text-emphasis text-6xl">{statusCode}</h1>
           <h2 className="text-emphasis mt-6 max-w-2xl text-2xl font-medium">
             It&apos;s not you, it&apos;s us.
@@ -89,7 +90,7 @@ export const ErrorPage: React.FC<Props> = (props) => {
             </pre>
           </div>
 
-          <Button href="mailto:support@cal.com">Contact Support</Button>
+          <Button href={`mailto:${SUPPORT_MAIL_ADDRESS}`}>Contact Support</Button>
           <Button color="secondary" className="ml-2" onClick={handleReset}>
             Try again
           </Button>

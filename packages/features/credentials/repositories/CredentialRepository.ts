@@ -377,25 +377,6 @@ export class CredentialRepository {
       },
       select: {
         ...safeCredentialSelect,
-        integrationAttributeSyncs: {
-          select: {
-            id: true,
-            attributeSyncRule: {
-              select: {
-                id: true,
-                rule: true,
-              },
-            },
-            syncFieldMappings: {
-              select: {
-                id: true,
-                integrationFieldName: true,
-                attributeId: true,
-                enabled: true,
-              },
-            },
-          },
-        },
         key: keyFields ? true : false,
       },
     });

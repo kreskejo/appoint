@@ -1,3 +1,4 @@
+import { sealOAuthState } from "@/lib/oauth-state/oauth-state";
 import { OAuthCalendarApp } from "@/platform/calendars/calendars.interface";
 import type { CalendarState } from "@/platform/calendars/controllers/calendars.controller";
 import { CalendarsService } from "@/platform/calendars/services/calendars.service";
@@ -77,7 +78,7 @@ export class GoogleCalendarService implements OAuthCalendarApp {
       access_type: "offline",
       scope: CALENDAR_SCOPES,
       prompt: "consent",
-      state: JSON.stringify(state),
+      state: sealOAuthState(JSON.stringify(state)),
     });
 
     return authUrl;

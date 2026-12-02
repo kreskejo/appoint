@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 
 import { symmetricEncrypt } from "@calcom/lib/crypto";
 import logger from "@calcom/lib/logger";
+import { logBlockedSSRFAttempt, validateUrlForSSRF } from "@calcom/lib/ssrfProtection";
 import prisma from "@calcom/prisma";
 
 import getInstalledAppPath from "../../_utils/getInstalledAppPath";
@@ -10,6 +11,13 @@ import { BuildCalendarService } from "../lib";
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === "POST") {
     const { username, password, url } = req.body;
+
+    // The server connects to this URL with the given credentials, so it must pass the SSRF rules
+    const validation = await validateUrlForSSRF(typeof url === "string" ? url : "");
+    if (!validation.isValid) {
+      logBlockedSSRFAttempt(String(url), validation.error ?? "blocked", { source: "caldav" });
+      return res.status(400).json({ message: "This CalDAV server URL is not allowed" });
+    }
     // Get user
     const user = await prisma.user.findFirstOrThrow({
       where: {

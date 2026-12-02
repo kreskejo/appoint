@@ -84,8 +84,6 @@ export class AttendeeRemovedAuditActionService implements IAuditActionService {
   }
 }
 
-export type AttendeeRemovedAuditData = z.infer<typeof fieldsSchemaV1>;
-
 export type AttendeeRemovedAuditDisplayData = {
   removedAttendees: string[];
 };

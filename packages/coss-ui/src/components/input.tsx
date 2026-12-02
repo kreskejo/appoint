@@ -49,7 +49,9 @@ function Input({
           className={inputClassName}
           data-slot="input"
           size={typeof size === "number" ? size : undefined}
-          {...props}
+          // The primitive's props allow a state callback for className and style; a native input is only
+          // used with plain values.
+          {...(props as React.ComponentProps<"input">)}
         />
       ) : (
         <InputPrimitive

@@ -16,8 +16,6 @@
     "type-check": "tsc --pretty --noEmit",
     "type-check:ci": "tsc-absolute --pretty --noEmit",
     "lint": "biome lint src",
-    "withEmbedPublishEnv": "NEXT_PUBLIC_EMBED_LIB_URL='https://app.cal.com/embed/embed.js' NEXT_PUBLIC_WEBAPP_URL='https://app.cal.com' yarn",
-    "prepack": "yarn ../../../ lint --filter='@calcom/embed-snippet' && yarn withEmbedPublishEnv build",
     "clean": "npx rimraf .turbo node_modules dist"
   },
   "files": [
@@ -25,8 +23,8 @@
   ],
   "types": "./dist/index.d.ts",
   "devDependencies": {
-    "typescript": "5.9.3",
-    "vite": "6.4.2"
+    "typescript": "6.0.3",
+    "vite": "8.3.8"
   },
   "dependencies": {
     "@calcom/embed-core": "workspace:*"

@@ -143,14 +143,3 @@ test("multiple duration selection updates event length correctly", async ({ page
     expect(titleText).toContain("90");
   });
 });
-
-// eslint-disable-next-line playwright/no-skipped-test
-test.skip("it contains the right event details", async ({ page }) => {
-  const response = await page.goto(`http://acme.cal.local:3000/owner1+member1`);
-  expect(response?.status()).toBe(200);
-
-  await expect(page.locator('[data-testid="event-title"]')).toHaveText("Group Meeting");
-  await expect(page.locator('[data-testid="event-meta"]')).toContainText("Acme Inc");
-
-  expect((await page.locator('[data-testid="event-meta"] [data-testid="avatar"]').all()).length).toBe(3);
-});

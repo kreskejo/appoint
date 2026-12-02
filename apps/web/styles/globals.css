@@ -317,16 +317,6 @@ html.todesktop.dark {
   box-shadow: none;
 }
 
-/* react-date-picker forces a border upon us, cast it away */
-.react-date-picker__wrapper {
-  border: none !important;
-}
-
-.react-date-picker__inputGroup__input {
-  padding-top: 0;
-  padding-bottom: 0;
-}
-
 /* animations */
 .slideInBottom {
   animation-duration: 0.3s;

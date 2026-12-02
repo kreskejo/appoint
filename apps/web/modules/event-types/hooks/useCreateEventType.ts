@@ -1,7 +1,4 @@
 import { useState } from "react";
-import type { z } from "zod";
-
-import { createEventTypeInput } from "@calcom/features/eventtypes/lib/types";
 import { useDebounce } from "@calcom/lib/hooks/useDebounce";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
 import { HttpError } from "@calcom/lib/http-error";

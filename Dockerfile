@@ -1,4 +1,6 @@
-FROM --platform=$BUILDPLATFORM node:22 AS builder
+# Stage "deps" ends with the installed dependencies. CI builds it on its own (`--target deps`): it is
+# quick and it is where a broken install shows.
+FROM --platform=$BUILDPLATFORM node:24-bookworm AS deps
 
 WORKDIR /calcom
 
@@ -6,10 +8,23 @@ WORKDIR /calcom
 ARG NEXT_PUBLIC_LICENSE_CONSENT
 ARG NEXT_PUBLIC_WEBSITE_TERMS_URL
 ARG NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL
+# Branding: Next.js compiles NEXT_PUBLIC_* into the client bundle, so these have to be set at build time.
+ARG NEXT_PUBLIC_COMPANY_NAME
+ARG NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS
+ARG NEXT_PUBLIC_APP_NAME
+ARG NEXT_PUBLIC_LOGO
+ARG NEXT_PUBLIC_LOGO_DARK
+ARG NEXT_PUBLIC_LOGO_ICON
+ARG NEXT_PUBLIC_HELP_URL
+ARG NEXT_PUBLIC_ANALYTICS_ALLOWED_ORIGINS
 ARG CALCOM_TELEMETRY_DISABLED
 ARG DATABASE_URL
-ARG NEXTAUTH_SECRET=secret
-ARG CALENDSO_ENCRYPTION_KEY=secret
+# `next build` needs some value for these two. The defaults are placeholders that only exist in the build
+# stages (the runner stage has neither variable) and that the server refuses to start with: the real
+# values are given to the container at run time. Do not pass real secrets as build arguments, they
+# would stay readable in the image history.
+ARG NEXTAUTH_SECRET=build-time-placeholder-do-not-use-at-run-time
+ARG CALENDSO_ENCRYPTION_KEY=build-time-placeholder-do-not-use-at-run-time
 ARG MAX_OLD_SPACE_SIZE=6144
 ARG NEXT_PUBLIC_API_V2_URL
 ARG CSP_POLICY
@@ -23,6 +38,14 @@ ENV NEXT_PUBLIC_WEBAPP_URL=http://NEXT_PUBLIC_WEBAPP_URL_PLACEHOLDER \
   NEXT_PUBLIC_LICENSE_CONSENT=$NEXT_PUBLIC_LICENSE_CONSENT \
   NEXT_PUBLIC_WEBSITE_TERMS_URL=$NEXT_PUBLIC_WEBSITE_TERMS_URL \
   NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL=$NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL \
+  NEXT_PUBLIC_COMPANY_NAME=$NEXT_PUBLIC_COMPANY_NAME \
+  NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS=$NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS \
+  NEXT_PUBLIC_APP_NAME=$NEXT_PUBLIC_APP_NAME \
+  NEXT_PUBLIC_LOGO=$NEXT_PUBLIC_LOGO \
+  NEXT_PUBLIC_LOGO_DARK=$NEXT_PUBLIC_LOGO_DARK \
+  NEXT_PUBLIC_LOGO_ICON=$NEXT_PUBLIC_LOGO_ICON \
+  NEXT_PUBLIC_HELP_URL=$NEXT_PUBLIC_HELP_URL \
+  NEXT_PUBLIC_ANALYTICS_ALLOWED_ORIGINS=$NEXT_PUBLIC_ANALYTICS_ALLOWED_ORIGINS \
   CALCOM_TELEMETRY_DISABLED=$CALCOM_TELEMETRY_DISABLED \
   DATABASE_URL=$DATABASE_URL \
   DATABASE_DIRECT_URL=$DATABASE_URL \
@@ -41,8 +64,12 @@ COPY apps/api/v2 ./apps/api/v2
 COPY packages ./packages
 
 RUN yarn config set httpTimeout 1200000
-RUN npx turbo prune --scope=@calcom/web --scope=@calcom/trpc --docker
-RUN yarn install
+ENV TURBO_TELEMETRY_DISABLED=1
+RUN npx turbo@2.11.11 prune --scope=@calcom/web --scope=@calcom/trpc --docker
+# yarn only names the file with the output of a failed install script; print it, so the build log shows why.
+RUN yarn install || { cat /tmp/xfs-*/build.log 2>/dev/null; exit 1; }
+
+FROM deps AS builder
 # Build and make embed servable from web/public/embed folder
 RUN yarn workspace @calcom/trpc run build
 RUN yarn --cwd packages/embeds/embed-core workspace @calcom/embed-core run build
@@ -50,7 +77,7 @@ RUN yarn --cwd apps/web workspace @calcom/web run copy-app-store-static
 RUN yarn --cwd apps/web workspace @calcom/web run build
 RUN rm -rf node_modules/.cache .yarn/cache apps/web/.next/cache
 
-FROM node:22 AS builder-two
+FROM node:24-bookworm AS builder-two
 
 WORKDIR /calcom
 ARG NEXT_PUBLIC_WEBAPP_URL=http://localhost:3000
@@ -61,8 +88,19 @@ COPY package.json .yarnrc.yml turbo.json i18n.json ./
 COPY .yarn ./.yarn
 COPY --from=builder /calcom/yarn.lock ./yarn.lock
 COPY --from=builder /calcom/node_modules ./node_modules
+# dev-only CLIs out of the runtime image (here, so the bytes never reach a runner layer):
+# trigger.dev (CLI, devDependency of @calcom/features) with its bundled @depot/cli + esbuild, and
+# the top-level esbuild binary — Go binaries with old toolchains (docker/grpc/stdlib CVEs), never
+# executed by `next start`/start.sh.
+RUN rm -rf node_modules/trigger.dev node_modules/@depot node_modules/@esbuild node_modules/esbuild
 COPY --from=builder /calcom/packages ./packages
 COPY --from=builder /calcom/apps/web ./apps/web
+# seed/test/codegen-only packages out of the runtime image (HIGH CVEs fixed only in the next
+# major): @faker-js/faker (imported only by *.test.ts / packages/lib/test), @snaplet/copycat (seed),
+# @graphql-tools + @graphql-codegen + graphql-config (salesforce codegen.ts). Nothing at runtime imports them.
+RUN find ./node_modules ./packages ./apps -type d \( -path '*/node_modules/@faker-js' -o -path '*/node_modules/@snaplet' \
+    -o -path '*/node_modules/@graphql-tools' -o -path '*/node_modules/@graphql-codegen' -o -path '*/node_modules/graphql-config' \) \
+    -prune -exec rm -rf {} +
 COPY --from=builder /calcom/packages/prisma/schema.prisma ./prisma/schema.prisma
 COPY scripts scripts
 RUN chmod +x scripts/*
@@ -74,18 +112,28 @@ ENV NEXT_PUBLIC_WEBAPP_URL=$NEXT_PUBLIC_WEBAPP_URL \
 
 RUN scripts/replace-placeholder.sh http://NEXT_PUBLIC_WEBAPP_URL_PLACEHOLDER ${NEXT_PUBLIC_WEBAPP_URL}
 
-FROM node:22 AS runner
+FROM node:24-bookworm-slim AS runner
 
 WORKDIR /calcom
 
-RUN apt-get update && apt-get install -y --no-install-recommends netcat-openbsd wget && rm -rf /var/lib/apt/lists/*
+# slim runner + apt-get upgrade — the full node image ships ~414 Debian packages (ImageMagick,
+# -dev headers, perl, openexr …) the app never loads; the native modules need only libc/libstdc++
+# and libssl3 (Prisma engines). openssl/ca-certificates are therefore explicit.
+# no npm/npx in the runtime image — start.sh calls node_modules/.bin directly. The bundled npm
+# carried its own HIGH CVEs (tar, undici, brace-expansion) that only an npm release could fix.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+  && apt-get install -y --no-install-recommends netcat-openbsd wget openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/* \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /root/.npm
 
 COPY --from=builder-two /calcom ./
 ARG NEXT_PUBLIC_WEBAPP_URL=http://localhost:3000
 ENV NEXT_PUBLIC_WEBAPP_URL=$NEXT_PUBLIC_WEBAPP_URL \
   BUILT_NEXT_PUBLIC_WEBAPP_URL=$NEXT_PUBLIC_WEBAPP_URL
 
-ENV NODE_ENV=production
+# `yarn start` runs through Turborepo, which reports usage to its maker unless told not to.
+ENV NODE_ENV=production \
+  TURBO_TELEMETRY_DISABLED=1
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=30s --retries=5 \

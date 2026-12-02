@@ -1,5 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsInt, IsDateString, IsOptional } from "class-validator";
+import { IsInt, IsDateString, IsOptional, Max, Min } from "class-validator";
+
+/** Minutes. API v2 enforces the same bound in its slots service. */
+export const MAX_RESERVATION_DURATION_MINUTES = 24 * 60;
 
 export class ReserveSlotInput_2024_09_04 {
   @IsInt()
@@ -23,12 +26,14 @@ export class ReserveSlotInput_2024_09_04 {
   slotDuration?: number;
 
   @IsInt()
+  @Min(1)
+  @Max(MAX_RESERVATION_DURATION_MINUTES)
   @IsOptional()
   @ApiPropertyOptional({
     example: 5,
     description: `ONLY for authenticated requests with api key, access token or OAuth credentials (ID + secret).
       
-      For how many minutes the slot should be reserved - for this long time noone else can book this event type at \`start\` time. If not provided, defaults to 5 minutes.`,
+      For how many minutes the slot should be reserved - for this long time noone else can book this event type at \`start\` time. If not provided, defaults to 5 minutes. At most 1440 minutes (24 hours).`,
   })
   reservationDuration?: number;
 }

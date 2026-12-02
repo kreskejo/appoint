@@ -7,7 +7,6 @@ import { trpc } from "@calcom/trpc/react";
 
 import { useBookerTime } from "@calcom/features/bookings/Booker/hooks/useBookerTime";
 
-export type useEventReturnType = ReturnType<typeof useEvent>;
 export type useScheduleForEventReturnType = ReturnType<typeof useScheduleForEvent>;
 
 /**

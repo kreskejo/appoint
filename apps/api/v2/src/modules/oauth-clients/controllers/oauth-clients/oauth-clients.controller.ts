@@ -1,8 +1,8 @@
+import { MembershipRolesGuard } from "@/modules/auth/guards/membership-roles/membership-roles.guard";
 import { SUCCESS_STATUS } from "@calcom/platform-constants";
 import { MembershipRole } from "@calcom/platform-libraries";
 import { CreateOAuthClientInput, Pagination, UpdateOAuthClientInput } from "@calcom/platform-types";
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -26,6 +26,10 @@ import {
 import { API_VERSIONS_VALUES } from "@/lib/api-versions";
 import { API_KEY_HEADER } from "@/lib/docs/headers";
 import { GetOrgId } from "@/modules/auth/decorators/get-org-id/get-org-id.decorator";
+import { GetUser } from "@/modules/auth/decorators/get-user/get-user.decorator";
+import type { ApiAuthGuardUser } from "@/modules/auth/strategies/api-auth/api-auth.strategy";
+import { MembershipsRepository } from "@/modules/memberships/memberships.repository";
+import { withoutClientSecret } from "@/modules/oauth-clients/services/oauth-clients/oauth-client-secret-visibility";
 import { MembershipRoles } from "@/modules/auth/decorators/roles/membership-roles.decorator";
 import { ApiAuthGuard } from "@/modules/auth/guards/api-auth/api-auth.guard";
 import { GetManagedUsersOutput } from "@/modules/oauth-clients/controllers/oauth-client-users/outputs/get-managed-users.output";
@@ -42,7 +46,7 @@ import { UsersRepository } from "@/modules/users/users.repository";
   version: API_VERSIONS_VALUES,
 })
 @ApiTags("Deprecated: Platform OAuth Clients")
-@UseGuards(ApiAuthGuard)
+@UseGuards(ApiAuthGuard, MembershipRolesGuard)
 @ApiHeader(API_KEY_HEADER)
 export class OAuthClientsController {
   private readonly logger = new Logger("OAuthClientController");
@@ -50,8 +54,20 @@ export class OAuthClientsController {
   constructor(
     private readonly oAuthClientUsersOutputService: OAuthClientUsersOutputService,
     private readonly oAuthClientsService: OAuthClientsService,
-    private readonly userRepository: UsersRepository
+    private readonly userRepository: UsersRepository,
+    private readonly membershipsRepository: MembershipsRepository
   ) {}
+
+  // The client secret authenticates as the owner of the organization. Members may see that a client
+  // exists, the secret is for admins and owners.
+  private async canReadClientSecret(user: ApiAuthGuardUser, organizationId: number): Promise<boolean> {
+    if (user.isSystemAdmin) return true;
+    const membership = await this.membershipsRepository.findMembershipByOrgId(organizationId, user.id);
+    return Boolean(
+      membership?.accepted &&
+        (membership.role === MembershipRole.ADMIN || membership.role === MembershipRole.OWNER)
+    );
+  }
 
   @Post("/")
   @HttpCode(HttpStatus.CREATED)
@@ -70,6 +86,8 @@ export class OAuthClientsController {
   ): Promise<CreateOAuthClientResponseDto> {
     this.logger.log(`Creating OAuth Client for organisation ${organizationId}`);
 
+    await this.oAuthClientsService.assertPlatformOrganization(organizationId);
+
     const oAuthClientCredentials = await this.oAuthClientsService.createOAuthClient(organizationId, body);
 
     return {
@@ -85,9 +103,13 @@ export class OAuthClientsController {
     description: `<Warning>These endpoints are deprecated and will be removed in the future.</Warning>`,
   })
   @MembershipRoles([MembershipRole.ADMIN, MembershipRole.OWNER, MembershipRole.MEMBER])
-  async getOAuthClients(@GetOrgId() organizationId: number): Promise<GetOAuthClientsResponseDto> {
+  async getOAuthClients(
+    @GetOrgId() organizationId: number,
+    @GetUser() user: ApiAuthGuardUser
+  ): Promise<GetOAuthClientsResponseDto> {
     const clients = await this.oAuthClientsService.getOAuthClients(organizationId);
-    return { status: SUCCESS_STATUS, data: clients };
+    const canReadSecret = await this.canReadClientSecret(user, organizationId);
+    return { status: SUCCESS_STATUS, data: canReadSecret ? clients : clients.map(withoutClientSecret) };
   }
 
   @Get("/:clientId")
@@ -98,14 +120,18 @@ export class OAuthClientsController {
     summary: "Get an OAuth client",
     description: `<Warning>These endpoints are deprecated and will be removed in the future.</Warning>`,
   })
-  async getOAuthClientById(@Param("clientId") clientId: string): Promise<GetOAuthClientResponseDto> {
+  async getOAuthClientById(
+    @Param("clientId") clientId: string,
+    @GetUser() user: ApiAuthGuardUser
+  ): Promise<GetOAuthClientResponseDto> {
     const client = await this.oAuthClientsService.getOAuthClientById(clientId);
-    return { status: SUCCESS_STATUS, data: client };
+    const canReadSecret = await this.canReadClientSecret(user, client.organizationId);
+    return { status: SUCCESS_STATUS, data: canReadSecret ? client : withoutClientSecret(client) };
   }
 
   @Get("/:clientId/managed-users")
   @HttpCode(HttpStatus.OK)
-  @MembershipRoles([MembershipRole.ADMIN, MembershipRole.OWNER, MembershipRole.MEMBER])
+  @MembershipRoles([MembershipRole.ADMIN, MembershipRole.OWNER])
   @UseGuards(OAuthClientGuard)
   // note(Lauris): Excluding this endpoint because we have oauth-clients-users.controller to fetch oAuth users and I am leaving this endpoint
   // just in case someone is using it.

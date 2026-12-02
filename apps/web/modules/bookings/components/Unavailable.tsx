@@ -9,16 +9,6 @@ const UnAvailableMessage = ({ children, title }: { children: React.ReactNode; ti
   </div>
 );
 
-export const Away = () => {
-  const { t } = useLocale();
-
-  return (
-    <UnAvailableMessage title={`😴 ${t("user_away")}`}>
-      <p className="max-w-[50ch]">{t("user_away_description")}</p>
-    </UnAvailableMessage>
-  );
-};
-
 export const NotFound = () => {
   const { t } = useLocale();
 

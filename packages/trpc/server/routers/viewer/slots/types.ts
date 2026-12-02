@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { timeZoneSchema } from "@calcom/lib/dayjs/timeZone.schema";
 import { z } from "zod";
+import { isSlotsRangeWithinBounds, MAX_SLOTS_RANGE_DAYS, MAX_SLOTS_USERNAMES } from "./limits";
 
 const isValidDateString = (val: string) => !isNaN(Date.parse(val));
 
@@ -18,13 +19,14 @@ export const getScheduleSchemaObject = z.object({
   // invitee timezone
   timeZone: timeZoneSchema.optional(),
   // or list of users (for dynamic events)
-  usernameList: z.array(z.string()).min(1).optional(),
+  usernameList: z.array(z.string().max(255)).min(1).max(MAX_SLOTS_USERNAMES).optional(),
   debug: z.boolean().optional(),
   // to handle event types with multiple duration options
   duration: z
     .string()
     .optional()
-    .transform((val) => val && parseInt(val)),
+    .transform((val) => val && parseInt(val))
+    .optional(),
   rescheduleUid: z.string().nullish(),
   // whether to do team event or user event
   isTeamEvent: z.boolean().optional().default(false),
@@ -58,15 +60,19 @@ export const getScheduleSchema = getScheduleSchemaObject
   .refine(({ startTime, endTime }) => new Date(endTime).getTime() > new Date(startTime).getTime(), {
     message: "endTime must be after startTime",
     path: ["endTime"],
+  })
+  .refine(({ startTime, endTime }) => isSlotsRangeWithinBounds(startTime, endTime), {
+    message: `At most ${MAX_SLOTS_RANGE_DAYS} days can be requested at once`,
+    path: ["endTime"],
   });
 
 export const reserveSlotSchema = z
   .object({
     eventTypeId: z.number().int(),
     // startTime ISOString
-    slotUtcStartDate: z.string(),
+    slotUtcStartDate: z.string().max(64),
     // endTime ISOString
-    slotUtcEndDate: z.string(),
+    slotUtcEndDate: z.string().max(64),
     _isDryRun: z.boolean().optional(),
   })
   .refine(

@@ -24,22 +24,11 @@ import {
   userMetadata as userMetadataSchema,
 } from "@calcom/prisma/zod-utils";
 import type { UserProfile } from "@calcom/types/UserProfile";
+import { PermissionCheckService } from "@calcom/features/permissions/services/PermissionCheckService";
 
-class PermissionCheckService {
-  constructor(_prisma?: unknown) {}
-  async checkPermission(..._args: unknown[]) {
-    return true;
-  }
-  async hasPermission(..._args: unknown[]) {
-    return true;
-  }
-  async getTeamIdsWithPermission(..._args: unknown[]): Promise<number[]> {
-    return [];
-  }
-}
 const getSlugOrRequestedSlug = (slug: string) => ({ slug });
 const getBookerBaseUrlSync = (_orgSlug?: string | number | null): string =>
-  process.env.NEXT_PUBLIC_WEBAPP_URL || "https://app.cal.com";
+  process.env.NEXT_PUBLIC_WEBAPP_URL || "http://localhost:3000";
 
 const userSelect = {
   id: true,
@@ -66,6 +55,19 @@ const userSelect = {
   },
   defaultScheduleId: true,
 } satisfies Prisma.UserSelect;
+
+// User.metadata holds private data (pending e-mail address, billing ids, conferencing link). Nothing but the
+// booker layout preference may leave the server with a public event.
+export const toPublicUserMetadata = (metadata: Prisma.JsonValue | undefined): Prisma.JsonObject => {
+  const parsed = userMetadataSchema.safeParse(metadata || {});
+  const defaultBookerLayouts = parsed.success ? parsed.data?.defaultBookerLayouts : undefined;
+  return defaultBookerLayouts ? { defaultBookerLayouts } : {};
+};
+
+const withPublicUserMetadata = <T extends { metadata: Prisma.JsonValue }>(user: T): T => ({
+  ...user,
+  metadata: toPublicUserMetadata(user.metadata),
+});
 
 export const getPublicEventSelect = (fetchAllUsers: boolean) => {
   return {
@@ -253,32 +255,6 @@ function isAvailableInTimeSlot(
 }
 
 export type PublicEventType = Awaited<ReturnType<typeof getPublicEvent>>;
-
-export async function getEventTypeHosts({
-  hosts,
-  fetchAllUsers = false,
-  prisma,
-}: {
-  hosts: Prisma.EventTypeGetPayload<{ select: ReturnType<typeof getPublicEventSelect> }>["hosts"];
-  fetchAllUsers?: boolean;
-  prisma: PrismaClient;
-}) {
-  const usersAsHosts = hosts.map((host) => host.user);
-
-  // Enrich users in a single batch call
-  const enrichedUsers = await new UserRepository(prisma).enrichUsersWithTheirProfiles(usersAsHosts);
-
-  // Map enriched users back to the hosts
-  const enrichedHosts = hosts.map((host, index) => ({
-    ...host,
-    user: enrichedUsers[index],
-  }));
-
-  return {
-    subsetOfHosts: enrichedHosts,
-    hosts: fetchAllUsers ? enrichedHosts : undefined,
-  };
-}
 
 // TODO: Convert it to accept a single parameter with structured data
 export const getPublicEvent = async (
@@ -559,12 +535,20 @@ export const getPublicEvent = async (
     }
   }
 
-  if (event.team?.isPrivate && !canViewPrivateTeamMembers) {
+  const hideTeamMembers = !!event.team?.isPrivate && !canViewPrivateTeamMembers;
+  if (hideTeamMembers) {
     users = [];
   }
 
+  const publicHosts = hideTeamMembers
+    ? []
+    : hosts.map((host) => ({ ...host, user: withPublicUserMetadata(host.user) }));
+
   return {
     ...eventWithUserProfiles,
+    owner: eventWithUserProfiles.owner ? withPublicUserMetadata(eventWithUserProfiles.owner) : null,
+    subsetOfHosts: publicHosts,
+    hosts: fetchAllUsers ? publicHosts : undefined,
     bookerLayouts: bookerLayoutsSchema.parse(eventMetaData?.bookerLayouts || null),
     description: markdownToSafeHTML(eventWithUserProfiles.description),
     metadata: eventMetaData,
@@ -750,38 +734,3 @@ function mapHostsToUsers(host: {
   };
 }
 
-export const processEventDataShared = async ({
-  eventData,
-  metadata,
-  prisma,
-}: {
-  eventData: Prisma.EventTypeGetPayload<{ select: ReturnType<typeof getPublicEventSelect> }>;
-  metadata: ReturnType<typeof eventTypeMetaDataSchemaWithTypedApps.parse>;
-  prisma: PrismaClient;
-}) => {
-  let showInstantEventConnectNowModal = eventData.isInstantEvent ?? false;
-  if (eventData.isInstantEvent && eventData.instantMeetingSchedule?.id) {
-    const { id, timeZone } = eventData.instantMeetingSchedule;
-    showInstantEventConnectNowModal = await isCurrentlyAvailable({
-      prisma,
-      instantMeetingScheduleId: id,
-      availabilityTimezone: timeZone ?? "Europe/London",
-      length: eventData.length,
-    });
-  }
-
-  return {
-    ...eventData,
-    bookerLayouts: bookerLayoutsSchema.parse(metadata?.bookerLayouts || null),
-    description: markdownToSafeHTML(eventData.description),
-    metadata,
-    customInputs: customInputSchema.array().parse(eventData.customInputs || []),
-    locations: privacyFilteredLocations((eventData.locations || []) as LocationObject[]),
-    bookingFields: getBookingFieldsWithSystemFields(eventData),
-    recurringEvent: isRecurringEvent(eventData.recurringEvent)
-      ? parseRecurringEvent(eventData.recurringEvent)
-      : null,
-    isDynamic: false,
-    showInstantEventConnectNowModal,
-  };
-};

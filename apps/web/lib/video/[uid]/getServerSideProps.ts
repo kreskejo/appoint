@@ -277,22 +277,38 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
     isOrganizer,
   });
 
+  const requireEmailForGuests = bookingObj.eventType?.calVideoSettings?.requireEmailForGuests ?? false;
+  const isLoggedInUserPartOfMeeting = isAttendee || isOrganizer;
+  // When guests have to identify themselves, the token is only handed out by /api/video/guest-session after
+  // the e-mail check - not to every visitor of this page.
+  const withholdGuestToken = requireEmailForGuests && !isLoggedInUserPartOfMeeting;
+
+  const eventTypePrivacy = bookingObj.eventType?.id
+    ? await prisma.eventType.findUnique({
+        where: { id: bookingObj.eventType.id },
+        select: { seatsPerTimeSlot: true, seatsShowAttendees: true, hideOrganizerEmail: true },
+      })
+    : null;
+
   return {
     props: {
       meetingUrl: videoReference.meetingUrl ?? "",
-      ...(typeof videoReference.meetingPassword === "string" && {
-        meetingPassword: videoReference.meetingPassword,
+      ...(typeof videoReference.meetingPassword === "string" &&
+        !withholdGuestToken && {
+          meetingPassword: videoReference.meetingPassword,
+        }),
+      // Only what the page shows. The booking row with its references, credential ids and the addresses of all
+      // hosts stays on the server.
+      booking: buildVideoPageBooking({
+        booking: {
+          ...bookingObj,
+          ...(bookingObj.description && { description: md.render(bookingObj.description) }),
+        },
+        organization: profile?.organization ?? null,
+        eventTypePrivacy,
+        isOrganizer,
+        sessionUserEmail: sessionUserEmail ?? null,
       }),
-      booking: {
-        ...bookingObj,
-        ...(bookingObj.description && { description: md.render(bookingObj.description) }),
-        user: bookingObj.user
-          ? {
-              ...bookingObj.user,
-              organization: profile?.organization,
-            }
-          : bookingObj.user,
-      },
       hasTeamPlan: !!hasTeamPlan,
       calVideoLogo,
       loggedInUserName: sessionUserId ? session?.user?.name : undefined,
@@ -304,8 +320,65 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
         ? undefined
         : bookingObj.eventType?.calVideoSettings?.redirectUrlOnExit,
       overrideName: Array.isArray(context.query.name) ? context.query.name[0] : context.query.name,
-      requireEmailForGuests: bookingObj.eventType?.calVideoSettings?.requireEmailForGuests ?? false,
-      isLoggedInUserPartOfMeeting: isAttendee || isOrganizer,
+      requireEmailForGuests,
+      isLoggedInUserPartOfMeeting,
     },
+  };
+}
+
+type VideoPageBookingSource = {
+  uid: string;
+  title: string;
+  description: string | null;
+  startTime: string;
+  endTime: string;
+  user: { name: string | null; email: string; timeZone: string } | null;
+  attendees: { id: number; name: string; email: string }[];
+};
+
+/**
+ * The booking as the video page may see it: on seated events that hide their attendees only the visitor's own
+ * entry, and no organizer address when the event type hides it (hosts see everything).
+ */
+export function buildVideoPageBooking<TOrganization>({
+  booking,
+  organization,
+  eventTypePrivacy,
+  isOrganizer,
+  sessionUserEmail,
+}: {
+  booking: VideoPageBookingSource;
+  organization: TOrganization;
+  eventTypePrivacy: {
+    seatsPerTimeSlot: number | null;
+    seatsShowAttendees: boolean | null;
+    hideOrganizerEmail: boolean;
+  } | null;
+  isOrganizer: boolean;
+  sessionUserEmail: string | null;
+}) {
+  const hideOrganizerEmail = !!eventTypePrivacy?.hideOrganizerEmail;
+  const hideOtherAttendees =
+    !isOrganizer && !!eventTypePrivacy?.seatsPerTimeSlot && !eventTypePrivacy.seatsShowAttendees;
+  const ownEmail = sessionUserEmail?.toLowerCase() ?? null;
+
+  return {
+    uid: booking.uid,
+    title: booking.title,
+    description: booking.description,
+    startTime: booking.startTime,
+    endTime: booking.endTime,
+    user: booking.user
+      ? {
+          name: booking.user.name,
+          timeZone: booking.user.timeZone,
+          email: hideOrganizerEmail && !isOrganizer ? "" : booking.user.email,
+          organization,
+        }
+      : null,
+    attendees: booking.attendees
+      .filter((attendee) => !hideOtherAttendees || (!!ownEmail && attendee.email.toLowerCase() === ownEmail))
+      .map((attendee) => ({ id: attendee.id, name: attendee.name, email: attendee.email })),
+    eventType: { hideOrganizerEmail },
   };
 }

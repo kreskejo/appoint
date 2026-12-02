@@ -1,3 +1,4 @@
+import { sealOAuthState } from "@/lib/oauth-state/oauth-state";
 import { CalendarsService } from "@/platform/calendars/services/calendars.service";
 import { GcalAuthUrlOutput } from "@/platform/gcal/outputs/auth-url.output";
 import { GcalCheckOutput } from "@/platform/gcal/outputs/check.output";
@@ -68,7 +69,7 @@ export class GcalController {
       access_type: "offline",
       scope: CALENDAR_SCOPES,
       prompt: "consent",
-      state: `accessToken=${accessToken}&origin=${origin}`,
+      state: sealOAuthState(`accessToken=${accessToken}&origin=${origin}`),
     });
     return { status: SUCCESS_STATUS, data: { authUrl } };
   }

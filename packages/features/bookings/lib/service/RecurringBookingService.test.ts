@@ -68,7 +68,8 @@ describe("handleNewRecurringBooking", () => {
 
           const recurrence = getRecurrence({
             type: "weekly",
-            numberOfOccurrences: 3,
+            // The event type's count is the maximum a booker may take; the test books 4 occurrences.
+            numberOfOccurrences: 4,
           });
           const plus1DateString = getDate({ dateIncrement: 1 }).dateString;
           await createBookingScenario(
@@ -162,6 +163,10 @@ describe("handleNewRecurringBooking", () => {
           });
 
           expect(createdBookings.length).toBe(numOfSlotsToBeBooked);
+          const seriesId = createdBookings[0].recurringEventId;
+          expect(seriesId).toBeTruthy();
+          expect(seriesId).not.toBe(mockBookingData.recurringEventId);
+          expect(new Set(createdBookings.map((booking) => booking.recurringEventId)).size).toBe(1);
           for (const [index, createdBooking] of Object.entries(createdBookings)) {
             logger.debug("Assertion for Booking with index:", index, { createdBooking });
             expect(createdBooking.responses).toEqual(
@@ -183,7 +188,8 @@ describe("handleNewRecurringBooking", () => {
               uid: createdBooking.uid!,
               eventTypeId: mockBookingData.eventTypeId,
               status: BookingStatus.ACCEPTED,
-              recurringEventId: mockBookingData.recurringEventId,
+              // The series id is generated on the server, not taken from the request (R2A-05).
+              recurringEventId: seriesId,
               references: [
                 {
                   type: "daily_video",
@@ -254,6 +260,91 @@ describe("handleNewRecurringBooking", () => {
         timeout
       );
     });
+  });
+
+  describe("Input checks (WRB-08, R2A-05)", () => {
+    const occurrence = (eventTypeId: number, start: string) =>
+      getMockRequestDataForBooking({
+        data: {
+          eventTypeId,
+          start,
+          end: start.replace("T04:00", "T04:30"),
+          recurringEventId: "client-chosen-series-id",
+          responses: {
+            email: "booker@example.com",
+            name: "Booker",
+            location: { optionValue: "", value: "integrations:daily" },
+          },
+        },
+      });
+    const plus1 = getDate({ dateIncrement: 1 }).dateString;
+    const plus2 = getDate({ dateIncrement: 2 }).dateString;
+
+    async function scenario(recurringEvent?: ReturnType<typeof getRecurrence>) {
+      const organizer = getOrganizer({
+        name: "Organizer",
+        email: "organizer@example.com",
+        id: 101,
+        schedules: [TestData.schedules.IstWorkHours],
+        credentials: [getGoogleCalendarCredential()],
+        selectedCalendars: [TestData.selectedCalendars.google],
+      });
+      await createBookingScenario(
+        getScenarioData({
+          eventTypes: [
+            { id: 1, slotInterval: 30, length: 30, recurringEvent, users: [{ id: 101 }] },
+            { id: 2, slotInterval: 30, length: 30, users: [{ id: 101 }] },
+          ],
+          organizer,
+          apps: [TestData.apps["google-calendar"], TestData.apps["daily-video"]],
+        })
+      );
+      mockSuccessfulVideoMeetingCreation({ metadataLookupKey: "dailyvideo" });
+      mockCalendarToHaveNoBusySlots("googlecalendar", { create: { uid: "MOCK_ID", iCalUID: "MOCK_ICS" } });
+    }
+
+    const book = (bookingData: ReturnType<typeof occurrence>[]) =>
+      getRecurringBookingService().createBooking({
+        bookingData,
+        bookingMeta: { userId: -1 },
+        creationSource: "WEBAPP",
+      });
+
+    test(
+      "refuses a series on an event type that is not recurring and creates nothing",
+      async () => {
+        await scenario(undefined);
+        await expect(
+          book([occurrence(1, `${plus1}T04:00:00.000Z`), occurrence(1, `${plus2}T04:00:00.000Z`)])
+        ).rejects.toThrow("This event type is not a recurring event");
+        const prismock = (await import("@calcom/testing/lib/__mocks__/prisma")).default;
+        expect(await prismock.booking.count()).toBe(0);
+      },
+      timeout
+    );
+
+    test(
+      "refuses occurrences of different event types and an empty series",
+      async () => {
+        await scenario(getRecurrence({ type: "weekly", numberOfOccurrences: 3 }));
+        await expect(
+          book([occurrence(1, `${plus1}T04:00:00.000Z`), occurrence(2, `${plus2}T04:00:00.000Z`)])
+        ).rejects.toThrow("same event type");
+        await expect(book([])).rejects.toThrow("at least one occurrence");
+      },
+      timeout
+    );
+
+    test(
+      "refuses more occurrences than the event type allows",
+      async () => {
+        await scenario(getRecurrence({ type: "weekly", numberOfOccurrences: 1 }));
+        await expect(
+          book([occurrence(1, `${plus1}T04:00:00.000Z`), occurrence(1, `${plus2}T04:00:00.000Z`)])
+        ).rejects.toThrow("at most 1 occurrences");
+      },
+      timeout
+    );
   });
 
   function getRecurrence({

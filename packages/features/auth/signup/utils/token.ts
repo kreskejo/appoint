@@ -15,7 +15,10 @@ export async function findTokenByToken({ token }: { token: string }) {
     },
   });
 
-  if (!foundToken) {
+  // Signing up with a token is for team invitations only. Tokens of other kinds live in the same table
+  // (e-mail verification, secondary address, address change); none of them is an invitation, and
+  // accepting them would let any user who owns such a token create accounts while sign-up is closed.
+  if (!foundToken || !foundToken.teamId) {
     throw new HttpError({
       statusCode: 401,
       message: "Invalid Token",

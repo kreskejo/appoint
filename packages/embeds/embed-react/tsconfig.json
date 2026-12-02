@@ -3,11 +3,11 @@
   "compilerOptions": {
     "module": "ESNext",
     "target": "ES2015",
-    "moduleResolution": "Node",
-    "baseUrl": ".",
+    "moduleResolution": "Bundler",
     "declaration": true,
     "jsx": "preserve",
     "outDir": "dist",
+    "rootDir": "..",
     "paths": {
       "@calcom/embed-core": ["../embed-core/src"],
       "@calcom/embed-snippet": ["../embed-snippet/src"]

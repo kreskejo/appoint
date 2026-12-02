@@ -1,5 +1,6 @@
 import { APP_NAME, COMPANY_NAME, EMAIL_FROM_NAME } from "@calcom/lib/constants";
 
+import { getSafeGreetingName } from "../lib/getSafeGreetingName";
 import type { EmailVerifyCode } from "../lib/types/email-types";
 import renderEmail from "../src/renderEmail";
 import BaseEmail from "./_base-email";
@@ -12,7 +13,11 @@ export default class AttendeeVerifyEmail extends BaseEmail {
   constructor(passwordEvent: EmailVerifyCode) {
     super();
     this.name = "SEND_ACCOUNT_VERIFY_EMAIL";
-    this.verifyAccountInput = passwordEvent;
+    // This mail can be requested without a session for any address: the name must not carry free text
+    this.verifyAccountInput = {
+      ...passwordEvent,
+      user: { ...passwordEvent.user, name: getSafeGreetingName(passwordEvent.user.name) },
+    };
   }
 
   protected async getNodeMailerPayload(): Promise<Record<string, unknown>> {
@@ -48,7 +53,11 @@ export default class AttendeeVerifyEmail extends BaseEmail {
     return `
 ${subject}
 ${this.verifyAccountInput.language("verify_email_email_header")}
-${this.verifyAccountInput.language("hi_user_name", { name: this.verifyAccountInput.user.name })},
+${
+  this.verifyAccountInput.user.name
+    ? this.verifyAccountInput.language("hi_user_name", { name: this.verifyAccountInput.user.name })
+    : this.verifyAccountInput.language("hi")
+},
 ${this.verifyAccountInput.language("verify_email_by_code_email_body")}
 ${this.verifyAccountInput.verificationEmailCode}
 ${footer}

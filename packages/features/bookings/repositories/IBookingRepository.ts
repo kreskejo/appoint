@@ -6,6 +6,7 @@ export interface BookingWhereInput {
   id?: number;
   uid?: string;
   recurringEventId?: string | null;
+  eventTypeId?: number | null;
   startTime?: {
     gte?: Date;
   };

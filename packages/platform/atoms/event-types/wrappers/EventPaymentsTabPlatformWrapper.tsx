@@ -1,3 +1,4 @@
+import { WEBAPP_URL } from "@calcom/lib/constants";
 import type {
   EventTypeApp,
   EventTypeForAppCard,
@@ -49,7 +50,7 @@ const StripeAppCard = ({ eventType }: { eventType: EventTypeSetupProps["eventTyp
   const { data: stripeData, isLoading } = useAtomsEventTypeById("stripe", eventType.teamId);
   const transformedAppData = {
     ...stripeData?.app,
-    logo: `https://app.cal.com${stripeData?.app.logo}`,
+    logo: `${WEBAPP_URL}${stripeData?.app.logo}`,
   };
 
   if (isLoading || !stripeData) return null;

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { generateUsernameSuggestion, usernameCheckForSignup } from "./username";
 
-describe("usernameCheckForSignup ", async () => {
+describe("usernameCheckForSignup ", () => {
   beforeEach(() => {
     // @ts-expect-error
     prismaMock.user.findUnique.mockImplementation(() => {

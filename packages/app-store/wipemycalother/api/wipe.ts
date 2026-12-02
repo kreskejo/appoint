@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import queue from "queue";
+import Queue from "queue";
 import { z, ZodError } from "zod";
 
 import { getServerErrorFromUnknown } from "@calcom/lib/server/getServerErrorFromUnknown";
@@ -9,9 +9,14 @@ import { BookingStatus } from "@calcom/prisma/enums";
 import { Reschedule } from "../lib";
 
 const wipeMyCalendarBodySchema = z.object({
-  initialDate: z.string(),
-  endDate: z.string(),
+  initialDate: z.string().datetime({ offset: true }),
+  endDate: z.string().datetime({ offset: true }),
 });
+
+const isJsonRequest = (req: NextApiRequest) =>
+  String(req.headers?.["content-type"] ?? "")
+    .toLowerCase()
+    .startsWith("application/json");
 
 /**
  * /api/integrations/wipemycalother/wipe
@@ -23,8 +28,18 @@ const handler = async (req: NextApiRequest, res: NextApiResponse) => {
     return res.status(401).json({ message: "You must be logged in to do this" });
   }
 
+  // Cancelling every booking of a time range is what this app is for: it has to be installed by the
+  // user. A browser form cannot send JSON, so the content type keeps other sites from posting here.
+  const installed = await prisma.credential.findFirst({
+    where: { type: "wipemycal_other", userId: req.session.user.id },
+    select: { id: true },
+  });
+  if (!installed) {
+    return res.status(403).json({ message: "Wipe my Cal is not installed" });
+  }
+
   try {
-    const { initialDate, endDate } = req.body;
+    const { initialDate, endDate } = wipeMyCalendarBodySchema.parse(req.body);
 
     const todayBookings = await prisma.booking.findMany({
       where: {
@@ -46,7 +61,7 @@ const handler = async (req: NextApiRequest, res: NextApiResponse) => {
       },
     });
 
-    const q = queue({ results: [] });
+    const q = new Queue({ results: [] });
     if (todayBookings.length > 0) {
       todayBookings.forEach((booking) =>
         q.push(() => {
@@ -65,16 +80,19 @@ const handler = async (req: NextApiRequest, res: NextApiResponse) => {
 function validate(handler: (req: NextApiRequest, res: NextApiResponse) => Promise<NextApiResponse | void>) {
   return async (req: NextApiRequest, res: NextApiResponse) => {
     if (req.method === "POST") {
+      if (!isJsonRequest(req)) {
+        return res.status(415).json({ message: "Content-Type must be application/json" });
+      }
       try {
         wipeMyCalendarBodySchema.parse(req.body);
       } catch (error) {
         if (error instanceof ZodError && error?.name === "ZodError") {
           return res.status(400).json(error?.issues);
         }
-        return res.status(402);
+        return res.status(400).json({ message: "Invalid request" });
       }
     } else {
-      return res.status(405);
+      return res.status(405).json({ message: "Method not allowed" });
     }
     await handler(req, res);
   };

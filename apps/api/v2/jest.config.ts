@@ -1,3 +1,7 @@
+/**
+ * Loaded through ts-node, so that `require.resolve` below is available.
+ * @jest-config-loader ts-node
+ */
 import type { Config } from "jest";
 
 const config: Config = {
@@ -5,6 +9,11 @@ const config: Config = {
   moduleFileExtensions: ["ts", "js", "json"],
   rootDir: ".",
   moduleNameMapper: {
+    // sanitize-html brings an ESM-only htmlparser2, which jest cannot require. Node itself can, so this
+    // only concerns the tests: they use the CommonJS build that is a dev dependency of this package.
+    "^htmlparser2$": require.resolve("htmlparser2"),
+    // The same for uuid, which next-auth requires. See test/shims/uuid.cjs.
+    "^uuid$": "<rootDir>/test/shims/uuid.cjs",
     "@/(.*)": "<rootDir>/src/$1",
     "test/(.*)": "<rootDir>/test/$1",
   },

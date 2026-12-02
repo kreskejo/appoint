@@ -164,7 +164,7 @@ export const DateRangeFilter = ({
 
   const selectedValue = isCustomPreset
     ? customButtonLabel
-    : t(selectedPreset.labelKey, selectedPreset.i18nOptions);
+    : t(selectedPreset.labelKey, selectedPreset.i18nOptions ?? {});
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -233,7 +233,7 @@ export const DateRangeFilter = ({
                   onSelect={() => {
                     updateDateRangeFromPreset(option.value);
                   }}>
-                  <span className="capitalize">{t(option.labelKey, option.i18nOptions)}</span>
+                  <span className="capitalize">{t(option.labelKey, option.i18nOptions ?? {})}</span>
                   {selectedPreset.value === option.value && <CheckIcon />}
                 </CommandItem>
               ))}

@@ -14,6 +14,7 @@ import { validateBookerLayouts } from "@calcom/lib/validateBookerLayouts";
 import { eventTypeBookingFields as eventTypeBookingFieldsSchema } from "@calcom/prisma/zod-utils";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useMemo, useState } from "react";
+import type { Resolver } from "react-hook-form";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -183,7 +184,7 @@ export const useEventTypeForm = ({
         })
         // TODO: Add schema for other fields later.
         .passthrough()
-    ),
+    ) as unknown as Resolver<FormValues>,
   });
 
   const {

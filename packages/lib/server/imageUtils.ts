@@ -1,5 +1,7 @@
 import sharp from "sharp";
 
+import { MAX_IMAGE_PIXELS } from "./imageDimensions";
+
 // Maximum allowed size for SVG data (5MB)
 const MAX_SVG_SIZE = 5 * 1024 * 1024;
 
@@ -26,7 +28,7 @@ export const convertSvgToPng = async (data: string) => {
         throw new Error("SVG data exceeds maximum allowed size");
       }
 
-      const pngBuffer = await sharp(buffer).png().toBuffer();
+      const pngBuffer = await sharp(buffer, { limitInputPixels: MAX_IMAGE_PIXELS }).png().toBuffer();
       return `data:image/png;base64,${pngBuffer.toString("base64")}`;
     } catch (error) {
       console.error("Error converting SVG to PNG", error);
@@ -68,8 +70,9 @@ export async function detectContentType(buffer: Buffer): Promise<string | null> 
 
   // Fallback to sharp metadata detection
   try {
-    const meta = await sharp(buffer).metadata();
-    switch (meta?.format) {
+    const meta = await sharp(buffer, { limitInputPixels: MAX_IMAGE_PIXELS }).metadata();
+    // sharp >= 0.35 types drop "avif"/"jpg" from FormatEnum (runtime never reports them anyway)
+    switch (meta?.format as string | undefined) {
       case "avif":
         return AVIF;
       case "webp":
@@ -114,7 +117,7 @@ export async function resizeImage(params: {
     contentType = (await detectContentType(buffer)) ?? PNG;
   }
 
-  const transformer = sharp(buffer).rotate();
+  const transformer = sharp(buffer, { limitInputPixels: MAX_IMAGE_PIXELS }).rotate();
 
   if (height) {
     transformer.resize(width, height);

@@ -1,3 +1,4 @@
+import { OAuthSessionBindingModule } from "@/modules/oauth-session-binding/oauth-session-binding.module";
 import { BookingReferencesRepository_2024_08_13 } from "@/platform/bookings/2024-08-13/repositories/booking-references.repository";
 import { BookingsRepository_2024_08_13 } from "@/platform/bookings/2024-08-13/repositories/bookings.repository";
 import { CalendarsRepository } from "@/platform/calendars/calendars.repository";
@@ -18,7 +19,7 @@ import { UsersModule } from "@/modules/users/users.module";
 import { Module } from "@nestjs/common";
 
 @Module({
-  imports: [PrismaModule, UsersModule, TokensModule, RedisModule],
+  imports: [PrismaModule, UsersModule, TokensModule, RedisModule, OAuthSessionBindingModule],
   providers: [
     CredentialsRepository,
     CalendarsService,

@@ -12,11 +12,12 @@ import { bookingCancelWithCsrfSchema } from "@calcom/prisma/zod-utils";
 import { validateCsrfToken } from "@calcom/web/lib/validateCsrfToken";
 
 import { buildLegacyRequest } from "@lib/buildLegacyCtx";
+import { readRequestJson } from "app/api/parseRequestData";
 
 async function handler(req: NextRequest) {
   let appDirRequestBody;
   try {
-    appDirRequestBody = await req.json();
+    appDirRequestBody = await readRequestJson(req);
   } catch {
     return NextResponse.json({ success: false, message: "Invalid JSON" }, { status: 400 });
   }
@@ -46,8 +47,17 @@ async function handler(req: NextRequest) {
     identifier,
   });
 
-  // Strip integer id to ensure lookup is always by uid
-  const { id: _id, ...safeBookingData } = bookingData;
+  // Only the fields a browser may set are passed on. The integer id is left out so that the lookup is always
+  // by uid; the `skip*` switches and `internalNote` are for internal callers of handleCancelBooking, and
+  // who cancels is taken from the session where there is one.
+  const safeBookingData = {
+    uid: bookingData.uid,
+    cancellationReason: bookingData.cancellationReason,
+    seatReferenceUid: bookingData.seatReferenceUid,
+    allRemainingBookings: bookingData.allRemainingBookings,
+    cancelSubsequentBookings: bookingData.cancelSubsequentBookings,
+    cancelledBy: session?.user?.email ?? bookingData.cancelledBy,
+  };
 
   const result = await handleCancelBooking({
     bookingData: safeBookingData,

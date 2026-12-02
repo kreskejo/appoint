@@ -5,7 +5,6 @@ import { useTypedQuery } from "@calcom/lib/hooks/useTypedQuery";
 import type { EventType } from "@calcom/prisma/client";
 import type { MembershipRole } from "@calcom/prisma/enums";
 import { SchedulingType } from "@calcom/prisma/enums";
-import { trpc } from "@calcom/trpc/react";
 import { Button } from "@calcom/ui/components/button";
 import { DialogClose, DialogContent, DialogFooter } from "@calcom/ui/components/dialog";
 import { showToast } from "@calcom/ui/components/toast";
@@ -15,15 +14,6 @@ import { z } from "zod";
 import { useCreateEventType } from "~/event-types/hooks/useCreateEventType";
 
 const WEBSITE_URL = process.env.NEXT_PUBLIC_WEBSITE_URL ?? "";
-
-// this describes the uniform data needed to create a new event type on Profile or Team
-export interface EventTypeParent {
-  teamId: number | null | undefined; // if undefined, then it's a profile
-  membershipRole?: MembershipRole | null;
-  name?: string | null;
-  slug?: string | null;
-  image?: string | null;
-}
 
 export interface ProfileOption {
   teamId: number | null | undefined;
@@ -90,7 +80,7 @@ export function CreateEventTypeDialog({ profileOptions }: { profileOptions: Prof
     showToast(err, "error");
   };
 
-  const SubmitButton = (isPending: boolean) => {
+  const renderSubmitButton = (isPending: boolean) => {
     return (
       <DialogFooter showDivider>
         <DialogClose />
@@ -123,7 +113,7 @@ export function CreateEventTypeDialog({ profileOptions }: { profileOptions: Prof
             handleSubmit={(values) => {
               createMutation.mutate(values);
             }}
-            SubmitButton={SubmitButton}
+            SubmitButton={renderSubmitButton}
             pageSlug={pageSlug}
           />
         )}

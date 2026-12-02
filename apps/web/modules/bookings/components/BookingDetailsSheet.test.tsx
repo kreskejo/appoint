@@ -1,7 +1,6 @@
-import { act, renderHook } from "@testing-library/react";
-import React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createStore, useStore } from "zustand";
+
+import { describe, expect, it } from "vitest";
+import { createStore } from "zustand";
 import type { BookingOutput } from "../types";
 
 type BookingDetailsSheetStore = {

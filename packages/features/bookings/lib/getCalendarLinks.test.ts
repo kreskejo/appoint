@@ -32,6 +32,7 @@ describe("getCalendarLinks", () => {
 
   // Baseline mock objects that can be reused across tests
   const baseMockBooking = {
+    uid: "booking-42",
     startTime: mockStartTime,
     endTime: mockEndTime,
     location: "Test Location",
@@ -115,6 +116,39 @@ describe("getCalendarLinks", () => {
     })();
   });
 
+  it.each([null, "calendar-id@example.test"])(
+    "exports the same UID and physical location on repeat downloads (%s)",
+    async (iCalUID) => {
+      const { createEvent: realCreateEvent } = await vi.importActual<typeof import("ics")>("ics");
+      vi.mocked(createEvent).mockImplementation(realCreateEvent);
+      const booking = { ...baseMockBooking, iCalUID, iCalSequence: 3, location: "Hall A & B, 3rd floor" };
+      for (let download = 0; download < 2; download++) {
+        for (const calendar of getCalendarLinks({ booking, eventType: baseMockEventType, t: mockT })) {
+          if (calendar.id === CalendarLinkType.ICS) {
+            const content = decodeURIComponent(calendar.link);
+            expect(content).toContain(`UID:${iCalUID || booking.uid}\r\n`);
+            expect(content).toContain("SEQUENCE:3");
+            expect(content).toContain("LOCATION:Hall A & B");
+          } else {
+            expect(new URL(calendar.link).searchParams.get("location")).toBe(booking.location);
+          }
+        }
+      }
+    }
+  );
+
+  it.each(["integrations:custom", "inPerson"])(
+    "keeps a location placeholder out of exports (%s)",
+    (location) => {
+      const booking = { ...baseMockBooking, location };
+      for (const link of getCalendarLinks({ booking, eventType: baseMockEventType, t: mockT })) {
+        if (link.id !== CalendarLinkType.ICS)
+          expect(new URL(link.link).searchParams.has("location")).toBe(false);
+      }
+      expect(vi.mocked(createEvent).mock.calls[0][0]).not.toHaveProperty("location");
+    }
+  );
+
   it("should use videoCallUrl from metadata when available", async () => {
     const videoCallUrl = "https://zoom.com/test";
     const booking = {
@@ -150,12 +184,12 @@ describe("getCalendarLinks", () => {
 
     const googleLink = result.find((link) => link.id === CalendarLinkType.GOOGLE_CALENDAR);
     expect(googleLink?.link).toContain(`details=${encodeURIComponent(eventType.description)}`);
-    expect(googleLink?.link).toContain(`text=${customTitle}`);
+    expect(googleLink?.link).toContain(`text=${encodeURIComponent(customTitle)}`);
 
     // Check Office 365 link
     const microsoftOfficeLink = result.find((link) => link.id === CalendarLinkType.MICROSOFT_OFFICE);
     expect(microsoftOfficeLink?.link).toContain("body=Test%20Description");
-    expect(microsoftOfficeLink?.link).toContain(`subject=${customTitle}`);
+    expect(microsoftOfficeLink?.link).toContain(`subject=${encodeURIComponent(customTitle)}`);
 
     // Check Outlook link
     const microsoftOutlookLink = result.find((link) => link.id === CalendarLinkType.MICROSOFT_OUTLOOK);
@@ -210,5 +244,58 @@ describe("getCalendarLinks", () => {
     );
 
     consoleErrorSpy.mockRestore();
+  });
+
+  it("should correctly encode event title and description with special characters (&, #, +, =)", async () => {
+    const specialTitle = "Q&A #1 + 100% é";
+    const specialDescription = "Discussion about a&b=c #review";
+    // Calendar links take the location from the booking's videoCallUrl metadata.
+    const specialLocation = "https://meet.example.com/room?x=a&b=c #review";
+
+    const booking = {
+      ...baseMockBooking,
+      metadata: { videoCallUrl: specialLocation },
+    };
+
+    const eventType = {
+      ...baseMockEventType,
+      eventName: specialTitle,
+      description: specialDescription,
+    };
+
+    const result = getCalendarLinks({ booking, eventType, t: mockT });
+
+    const googleLink = result.find((link) => link.id === CalendarLinkType.GOOGLE_CALENDAR);
+    const officeLink = result.find((link) => link.id === CalendarLinkType.MICROSOFT_OFFICE);
+    const outlookLink = result.find((link) => link.id === CalendarLinkType.MICROSOFT_OUTLOOK);
+
+    // Verify title and description are properly URI encoded across all calendar providers
+    expect(googleLink?.link).toContain(`text=${encodeURIComponent(specialTitle)}`);
+    expect(googleLink?.link).toContain(`details=${encodeURIComponent(specialDescription)}`);
+    expect(googleLink?.link).toContain(`location=${encodeURIComponent(specialLocation)}`);
+
+    expect(officeLink?.link).toContain(`subject=${encodeURIComponent(specialTitle)}`);
+    expect(officeLink?.link).toContain(`body=${encodeURIComponent(specialDescription)}`);
+    expect(officeLink?.link).toContain(`location=${encodeURIComponent(specialLocation)}`);
+
+    expect(outlookLink?.link).toContain(`subject=${encodeURIComponent(specialTitle)}`);
+    expect(outlookLink?.link).toContain(`body=${encodeURIComponent(specialDescription)}`);
+    expect(outlookLink?.link).toContain(`location=${encodeURIComponent(specialLocation)}`);
+
+    // Verify URLSearchParams parses without parameter truncation or fragment leakage
+    const googleUrl = new URL(googleLink!.link);
+    expect(googleUrl.searchParams.get("text")).toBe(specialTitle);
+    expect(googleUrl.searchParams.get("details")).toBe(specialDescription);
+    expect(googleUrl.hash).toBe("");
+
+    const officeUrl = new URL(officeLink!.link);
+    expect(officeUrl.searchParams.get("subject")).toBe(specialTitle);
+    expect(officeUrl.searchParams.get("body")).toBe(specialDescription);
+    expect(officeUrl.hash).toBe("");
+
+    const outlookUrl = new URL(outlookLink!.link);
+    expect(outlookUrl.searchParams.get("subject")).toBe(specialTitle);
+    expect(outlookUrl.searchParams.get("body")).toBe(specialDescription);
+    expect(outlookUrl.hash).toBe("");
   });
 });

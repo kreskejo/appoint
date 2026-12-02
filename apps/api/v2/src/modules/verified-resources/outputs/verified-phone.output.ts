@@ -90,19 +90,6 @@ export class UserVerifiedPhoneOutput {
   data!: UserVerifiedPhoneOutputData;
 }
 
-export class TeamVerifiedPhoneOutput {
-  @ApiProperty({ example: SUCCESS_STATUS, enum: [SUCCESS_STATUS, ERROR_STATUS] })
-  @IsEnum([SUCCESS_STATUS, ERROR_STATUS])
-  status!: typeof SUCCESS_STATUS | typeof ERROR_STATUS;
-
-  @ApiProperty({
-    type: TeamVerifiedPhoneOutputData,
-  })
-  @IsNotEmptyObject()
-  @Type(() => TeamVerifiedPhoneOutputData)
-  data!: TeamVerifiedPhoneOutputData;
-}
-
 export class UserVerifiedPhonesOutput {
   @ApiProperty({ example: SUCCESS_STATUS, enum: [SUCCESS_STATUS, ERROR_STATUS] })
   @IsEnum([SUCCESS_STATUS, ERROR_STATUS])
@@ -118,17 +105,3 @@ export class UserVerifiedPhonesOutput {
   data!: UserVerifiedPhoneOutputData[];
 }
 
-export class TeamVerifiedPhonesOutput {
-  @ApiProperty({ example: SUCCESS_STATUS, enum: [SUCCESS_STATUS, ERROR_STATUS] })
-  @IsEnum([SUCCESS_STATUS, ERROR_STATUS])
-  status!: typeof SUCCESS_STATUS | typeof ERROR_STATUS;
-
-  @ApiProperty({
-    type: [TeamVerifiedPhoneOutputData],
-  })
-  @IsNotEmptyObject()
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => TeamVerifiedPhoneOutputData)
-  data!: TeamVerifiedPhoneOutputData[];
-}

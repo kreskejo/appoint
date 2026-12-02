@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 
+import { isHttpUrl } from "@calcom/lib/urlScheme";
 import dayjs from "@calcom/dayjs";
 import {
   BookerStoreContext,
@@ -336,6 +337,13 @@ const BookerPlatformWrapperComponent = (
     prefillFormParams: prefillFormParams,
     clientId,
   });
+  const redirectAfterBooking = () => {
+    const successRedirectUrl = event?.data?.successRedirectUrl;
+    // Only http(s): any other scheme, `javascript:` above all, would run in the embedding page.
+    if (!preventEventTypeRedirect && successRedirectUrl && isHttpUrl(successRedirectUrl)) {
+      window.location.href = successRedirectUrl;
+    }
+  };
   const {
     mutate: createBooking,
     isPending: creatingBooking,
@@ -349,9 +357,7 @@ const BookerPlatformWrapperComponent = (
       schedule.refetch();
       props.onCreateBookingSuccess?.(data);
 
-      if (!preventEventTypeRedirect && !!event?.data?.successRedirectUrl) {
-        window.location.href = event?.data?.successRedirectUrl;
-      }
+      redirectAfterBooking();
     },
     onError: props.onCreateBookingError,
   });
@@ -369,9 +375,7 @@ const BookerPlatformWrapperComponent = (
       schedule.refetch();
       props.onCreateRecurringBookingSuccess?.(data);
 
-      if (event?.data?.successRedirectUrl) {
-        window.location.href = event?.data?.successRedirectUrl;
-      }
+      redirectAfterBooking();
     },
     onError: props.onCreateRecurringBookingError,
   });

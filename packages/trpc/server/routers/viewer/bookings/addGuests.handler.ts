@@ -1,7 +1,8 @@
-import process from "node:process";
+
 import { getUsersCredentialsIncludeServiceAccountKey } from "@calcom/app-store/delegationCredential";
 import { eventTypeMetaDataSchemaWithTypedApps } from "@calcom/app-store/zod-utils";
 import dayjs from "@calcom/dayjs";
+import { hasProvenEmail } from "@calcom/features/auth/lib/emailProof";
 import { BookingEmailSmsHandler } from "@calcom/features/bookings/lib/BookingEmailSmsHandler";
 import EventManager from "@calcom/features/bookings/lib/EventManager";
 import { BookingRepository } from "@calcom/features/bookings/repositories/BookingRepository";
@@ -106,9 +107,15 @@ export async function getBooking(bookingId: number) {
 
 export async function validateUserPermissions(booking: Booking, user: TUser): Promise<void> {
   const isOrganizer = booking.userId === user.id;
-  const isAttendee = !!booking.attendees.find((attendee) => attendee.email === user.email);
+  if (isOrganizer) return;
 
-  if (!isOrganizer && !isAttendee) {
+  // Being an attendee is decided by e-mail address, so it only counts for an address the account has
+  // proven to own. A freshly registered account merely claims its address.
+  const isAttendee =
+    !!booking.attendees.find((attendee) => attendee.email === user.email) &&
+    (await hasProvenEmail(prisma, user.id));
+
+  if (!isAttendee) {
     throw new TRPCError({ code: "FORBIDDEN", message: "you_do_not_have_permission" });
   }
 }
@@ -275,7 +282,10 @@ export async function buildCalendarEvent(
   const evt: CalendarEvent = {
     title: booking.title || "",
     type: (booking.eventType?.title as string) || booking?.title || "",
-    description: booking.description || "",
+    // booking.description is the booker's free text. Mails render `description` as HTML (it is the
+    // host's event description) and `additionalNotes` as plain text, so each goes where it belongs.
+    description: booking.eventType?.description ?? "",
+    additionalNotes: booking.description,
     startTime: booking.startTime ? dayjs(booking.startTime).format() : "",
     endTime: booking.endTime ? dayjs(booking.endTime).format() : "",
     organizer: {

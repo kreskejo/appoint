@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import type { ConnectedApps } from "_utils/getConnectedApps";
 import type React from "react";
 import type { z } from "zod";
@@ -7,7 +8,7 @@ import type { ButtonProps } from "@calcom/ui/components/button";
 
 export type IntegrationOAuthCallbackState = {
   returnTo?: string;
-  onErrorReturnTo: string;
+  onErrorReturnTo?: string;
   fromApp: boolean;
   installGoogleVideo?: boolean;
   teamId?: number;

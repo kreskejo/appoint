@@ -8,8 +8,8 @@
   "variant": "calendar",
   "categories": ["calendar"],
   "publisher": "Cal.com, Inc.",
-  "email": "help@cal.com",
-  "description": "Import events from an ICS Feed into [Cal.diy](https://cal.com).",
+  "email": "support@example.com",
+  "description": "Import events from an ICS Feed into [Appoint](https://cal.com).",
   "isTemplate": false,
   "__createdUsingCli": true
 }

@@ -11,31 +11,6 @@ import {
 } from "./date-ranges";
 
 describe("processWorkingHours", () => {
-  // TEMPORAIRLY SKIPPING THIS TEST - Started failing after 29th Oct
-  it.skip("should return the correct working hours given a specific availability, timezone, and date range", () => {
-    const item = {
-      days: [1, 2, 3, 4, 5], // Monday to Friday
-      startTime: new Date(Date.UTC(2023, 5, 12, 8, 0)), // 8 AM
-      endTime: new Date(Date.UTC(2023, 5, 12, 17, 0)), // 5 PM
-    };
-
-    const timeZone = "America/New_York";
-    const dateFrom = dayjs.utc().startOf("day").day(2).add(1, "week");
-    const dateTo = dayjs.utc().endOf("day").day(3).add(1, "week");
-
-    const indexedResults = processWorkingHours({}, { item, timeZone, dateFrom, dateTo, travelSchedules: [] });
-    const results = Object.values(indexedResults);
-    expect(results.length).toBe(2); // There should be two working days between the range
-    // "America/New_York" day shifts -1, so we need to add a day to correct this shift.
-    expect(results[0]).toEqual({
-      start: dayjs(`${dateFrom.tz(timeZone).add(1, "day").format("YYYY-MM-DD")}T12:00:00Z`).tz(timeZone),
-      end: dayjs(`${dateFrom.tz(timeZone).add(1, "day").format("YYYY-MM-DD")}T21:00:00Z`).tz(timeZone),
-    });
-    expect(results[1]).toEqual({
-      start: dayjs(`${dateTo.tz(timeZone).format("YYYY-MM-DD")}T12:00:00Z`).tz(timeZone),
-      end: dayjs(`${dateTo.tz(timeZone).format("YYYY-MM-DD")}T21:00:00Z`).tz(timeZone),
-    });
-  });
   it("should have availability on last day of month in the month were DST starts", () => {
     const item = {
       days: [0, 1, 2, 3, 4, 5, 6], // Monday to Sunday
@@ -159,7 +134,7 @@ describe("processWorkingHours", () => {
   });
 
   // TEMPORAIRLY SKIPPING THIS TEST - Started failing after 29th Oct
-  it.skip("should return the correct working hours in the month were DST ends", () => {
+  it("should return the correct working hours in the month were DST ends", () => {
     const item = {
       days: [0, 1, 2, 3, 4, 5, 6], // Monday to Sunday
       startTime: new Date(Date.UTC(2023, 5, 12, 8, 0)), // 8 AM
@@ -359,6 +334,37 @@ describe("processDateOverrides", () => {
 
     expect(result.start.format()).toEqual(dayjs("2023-06-12T06:00:00Z").tz(travelScheduleTz).format());
     expect(result.end.format()).toEqual(dayjs("2023-06-12T15:00:00Z").tz(travelScheduleTz).format());
+  });
+  it("should end a 23:59 date override at midnight in the travel timezone", () => {
+    const item = {
+      date: new Date(Date.UTC(2023, 5, 12, 8, 0)),
+      startTime: new Date(Date.UTC(2023, 5, 12, 9, 0)),
+      endTime: new Date(Date.UTC(2023, 5, 12, 23, 59)), // 11:59 PM, the maximum the availability UI allows
+    };
+
+    const timeZone = "America/New_York";
+
+    const travelScheduleTz = "Europe/Berlin";
+
+    const travelSchedules = [
+      {
+        startDate: dayjs(new Date(Date.UTC(2023, 5, 11, 8, 0))).startOf("day"),
+        endDate: dayjs(new Date(Date.UTC(2023, 5, 15, 8, 0))).endOf("day"),
+        timeZone: travelScheduleTz,
+      },
+    ];
+
+    const result = processDateOverride({
+      item,
+      itemDateAsUtc: dayjs.utc(item.date),
+      timeZone,
+      travelSchedules: travelSchedules,
+    });
+
+    // 9 AM in Berlin, the travel timezone
+    expect(result.start.format()).toEqual(dayjs("2023-06-12T07:00:00Z").tz(travelScheduleTz).format());
+    // midnight in Berlin, not midnight in New York
+    expect(result.end.format()).toEqual(dayjs("2023-06-12T22:00:00Z").tz(travelScheduleTz).format());
   });
 });
 

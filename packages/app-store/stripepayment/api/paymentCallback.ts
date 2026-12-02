@@ -4,6 +4,7 @@ import z from "zod";
 import { getCustomerAndCheckoutSession } from "@calcom/app-store/stripepayment/lib/getCustomerAndCheckoutSession";
 import sendVerificationRequest from "@calcom/features/auth/lib/sendVerificationRequest";
 import { WEBAPP_URL } from "@calcom/lib/constants";
+import { getSafeRedirectUrl } from "@calcom/lib/getSafeRedirectUrl";
 import { HttpError } from "@calcom/lib/http-error";
 import logger from "@calcom/lib/logger";
 import { defaultHandler } from "@calcom/lib/server/defaultHandler";
@@ -13,11 +14,13 @@ import { prisma } from "@calcom/prisma";
 import type { Prisma } from "@calcom/prisma/client";
 
 const querySchema = z.object({
+  // The caller is sent to this URL afterwards. Only URLs of this instance are accepted, anything
+  // else (the route needs no session) would make it an open redirect.
   callbackUrl: z.string().transform((url) => {
     if (url.search(/^https?:\/\//) === -1) {
-      url = `${WEBAPP_URL}${url}`;
+      url = `${WEBAPP_URL}${url.startsWith("/") ? "" : "/"}${url}`;
     }
-    return new URL(url);
+    return new URL(getSafeRedirectUrl(url) ?? WEBAPP_URL);
   }),
   checkoutSessionId: z.string(),
 });
@@ -33,29 +36,23 @@ async function getHandler(req: NextApiRequest, res: NextApiResponse) {
     throw new HttpError({
       statusCode: 404,
       message:
-        "Stripe customer not found or deleted.  Please contact support@cal.com and mention your premium username",
+        "Stripe customer not found or deleted.  Please contact support@example.com and mention your premium username",
       url: req.url,
       method: req.method,
     });
   }
 
-  let user;
+  const userSelect = { id: true, email: true, locale: true, metadata: true } as const;
+  let user: Prisma.UserGetPayload<{ select: typeof userSelect }> | null = null;
 
-  if (stripeCustomer?.email) {
-    user = await prisma.user.findFirst({
-      where: {
-        email: stripeCustomer.email,
-      },
-      select: {
-        id: true,
-        email: true,
-        locale: true,
-        metadata: true,
-      },
-    });
+  // The account is the one the checkout session was created for. The e-mail address of the Stripe
+  // customer can be changed by the customer, so it is only the last resort for sessions that carry
+  // neither a user id nor a known customer id.
+  const sessionUserId = Number(checkoutSession.metadata?.userId);
+  if (Number.isInteger(sessionUserId) && sessionUserId > 0) {
+    user = await prisma.user.findUnique({ where: { id: sessionUserId }, select: userSelect });
   }
 
-  // If we cannot find the user via email, query via stripeCustomerId
   if (!user) {
     user = await prisma.user.findFirst({
       where: {
@@ -64,12 +61,16 @@ async function getHandler(req: NextApiRequest, res: NextApiResponse) {
           equals: stripeCustomer.id,
         },
       },
-      select: {
-        id: true,
-        email: true,
-        locale: true,
-        metadata: true,
+      select: userSelect,
+    });
+  }
+
+  if (!user && !checkoutSession.metadata?.userId && stripeCustomer?.email) {
+    user = await prisma.user.findFirst({
+      where: {
+        email: stripeCustomer.email,
       },
+      select: userSelect,
     });
   }
 
@@ -111,7 +112,7 @@ async function getHandler(req: NextApiRequest, res: NextApiResponse) {
         url: req.url,
         method: req.method,
         message:
-          "We have received your payment. Your premium username could still not be reserved. Please contact support@cal.com and mention your premium username",
+          "We have received your payment. Your premium username could still not be reserved. Please contact support@example.com and mention your premium username",
       });
     }
   }

@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import React from "react";
+import React, { useMemo } from "react";
 import type {
   GroupBase,
   OptionProps,
@@ -82,11 +82,16 @@ export default function MultiSelectCheckboxes({
   isDisabled,
   countText,
 }: Omit<Props, "options"> & MultiSelectionCheckboxesProps) {
-  const additonalComponents = {
-    MultiValue: (props: MultiValueProps<Option, boolean, GroupBase<Option>>) => (
-      <MultiValue {...props} countText={countText || "selected"} />
-    ),
-  };
+  // react-select takes components by reference. Memoised, this stays the same component between renders.
+  const additonalComponents = useMemo(
+    () => ({
+      // biome-ignore lint/correctness/noComponentHookFactories: needs countText; identity is kept stable by useMemo
+      MultiValue: (props: MultiValueProps<Option, boolean, GroupBase<Option>>) => (
+        <MultiValue {...props} countText={countText || "selected"} />
+      ),
+    }),
+    [countText]
+  );
 
   const allOptions = [{ label: "Select all", value: "all" }, ...options];
 

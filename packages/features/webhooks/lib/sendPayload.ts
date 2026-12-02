@@ -1,11 +1,13 @@
+import { safeFetch } from "@calcom/lib/ssrfSafeFetch";
+import { assertWebhookTargetAllowed } from "./assertWebhookTargetAllowed";
 import { createHmac } from "node:crypto";
-import { compile } from "handlebars";
-
 import type { TGetTranscriptAccessLink } from "@calcom/app-store/dailyvideo/zod";
 import { getHumanReadableLocationValue } from "@calcom/app-store/locations";
-import type { WebhookSubscriber, PaymentData } from "@calcom/features/webhooks/lib/dto/types";
+import type { PaymentData, WebhookSubscriber } from "@calcom/features/webhooks/lib/dto/types";
 import { getUTCOffsetByTimezone } from "@calcom/lib/dayjs";
 import type { CalendarEvent, Person } from "@calcom/types/Calendar";
+import { compile } from "handlebars";
+import { WEBHOOK_REQUEST_TIMEOUT_MS } from "./constants";
 
 // Minimal webhook shape for sending payloads (subset of WebhookSubscriber)
 type WebhookForPayload = Pick<WebhookSubscriber, "subscriberUrl" | "appId" | "payloadTemplate" | "version">;
@@ -103,10 +105,7 @@ export type EventPayloadType = Omit<CalendarEvent, "assignmentReason"> &
       | null;
   };
 
-export type WebhookPayloadType =
-  | EventPayloadType
-  | OOOEntryPayloadType
-  | BookingNoShowUpdatedPayload;
+export type WebhookPayloadType = EventPayloadType | OOOEntryPayloadType | BookingNoShowUpdatedPayload;
 
 type WebhookDataType = WebhookPayloadType & { triggerEvent: string; createdAt: string };
 
@@ -238,10 +237,7 @@ const sendPayload = async (
   }
 
   if (body === undefined) {
-    if (
-      template &&
-      (isOOOEntryPayload(data) || isEventPayload(data) || isNoShowPayload(data))
-    ) {
+    if (template && (isOOOEntryPayload(data) || isEventPayload(data) || isNoShowPayload(data))) {
       body = applyTemplate(template, { ...data, triggerEvent, createdAt }, contentType);
     } else {
       body = JSON.stringify({
@@ -309,7 +305,10 @@ const _sendPayload = async (
     throw new Error("Missing required elements to send webhook payload.");
   }
 
-  const response = await fetch(subscriberUrl, {
+  await assertWebhookTargetAllowed(subscriberUrl);
+
+  // safeFetch checks the address the connection is opened to, the check above only the name
+  const response = await safeFetch(subscriberUrl, {
     method: "POST",
     headers: {
       "Content-Type": contentType,
@@ -318,6 +317,7 @@ const _sendPayload = async (
     },
     redirect: "manual",
     body,
+    signal: AbortSignal.timeout(WEBHOOK_REQUEST_TIMEOUT_MS),
   });
 
   return {

@@ -39,17 +39,17 @@ export const appDataSchema = eventTypeAppCardZod.extend({
   roundRobinLeadSkip: z.boolean().optional(),
   roundRobinSkipCheckRecordOn: z
     .nativeEnum(SalesforceRecordEnum)
-    .default(SalesforceRecordEnum.CONTACT)
+    
     .optional(),
   rrSkipFieldRules: z.array(rrSkipFieldRuleSchema).optional(),
   ifFreeEmailDomainSkipOwnerCheck: z.boolean().optional(),
   roundRobinSkipFallbackToLeadOwner: z.boolean().optional(),
   skipContactCreation: z.boolean().optional(),
-  createEventOn: z.nativeEnum(SalesforceRecordEnum).default(SalesforceRecordEnum.CONTACT).optional(),
+  createEventOn: z.nativeEnum(SalesforceRecordEnum).optional(),
   createNewContactUnderAccount: z.boolean().optional(),
   createLeadIfAccountNull: z.boolean().optional(),
   onBookingWriteToEventObject: z.boolean().optional(),
-  onBookingWriteToEventObjectMap: z.record(z.any()).optional(),
+  onBookingWriteToEventObjectMap: z.record(z.string(), z.any()).optional(),
   createEventOnLeadCheckForContact: z.boolean().optional(),
   onBookingChangeRecordOwner: z.boolean().optional(),
   onBookingChangeRecordOwnerName: z.string().optional(),

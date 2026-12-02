@@ -28,7 +28,6 @@ import LocationInput from "./LocationInput";
 export type TEventTypeLocation = Pick<EventTypeSetupProps["eventType"], "locations" | "calVideoSettings">;
 export type TLocationOptions = Pick<EventTypeSetupProps, "locationOptions">["locationOptions"];
 export type TDestinationCalendar = { integration: string } | null;
-export type TPrefillLocation = { credentialId?: number; type: string };
 
 type LocationsProps = {
   team: { id: number } | null;

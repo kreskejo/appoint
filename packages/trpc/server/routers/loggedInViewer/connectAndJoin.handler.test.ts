@@ -141,4 +141,22 @@ describe("connectAndJoin.handler", () => {
 
     expect(result.meetingUrl).toBe("https://daily.co/mock-meeting");
   });
+
+  it("hands the booker's notes to the mail as text, not as the HTML description", async () => {
+    mockPrismaForSuccessfulJoin();
+    const notes = `<table><tr><td><a href="https://evil.test">Sign in again</a></td></tr></table>`;
+    const updated = await prisma.booking.update();
+    prisma.booking.update.mockResolvedValue({
+      ...updated,
+      description: notes,
+      eventType: { ...updated.eventType, description: "Host text" },
+    } as any);
+
+    await Handler({ ctx: { user: createMockUser() }, input: { token: MOCK_TOKEN } });
+
+    const { sendScheduledEmailsAndSMS } = await import("@calcom/emails/email-manager");
+    const [evt] = vi.mocked(sendScheduledEmailsAndSMS).mock.calls[0];
+    expect(evt.description).toBe("Host text");
+    expect(evt.additionalNotes).toBe(notes);
+  });
 });

@@ -28,6 +28,12 @@ export const sendVerifyEmailCode = async ({
     rateLimitingType: "core",
     identifier: `sendVerifyEmailCode:${identifier}`,
   });
+  // Also per recipient: this mail goes to any address an anonymous caller names, so the number of
+  // mails one address can be sent must not depend on how many client addresses the caller has.
+  await checkRateLimitAndThrowError({
+    rateLimitingType: "core",
+    identifier: `sendVerifyEmailCode:recipient:${hashEmail(input.email.trim().toLowerCase())}`,
+  });
 
   let hideBranding = false;
   if (input.eventTypeId) {

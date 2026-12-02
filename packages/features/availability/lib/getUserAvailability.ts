@@ -61,7 +61,7 @@ type GetUsersAvailabilityQuery = {
   mode?: string;
 };
 
-const availabilitySchema: z.ZodType<GetUserAvailabilityParams, z.ZodTypeDef, unknown> = z.object({
+const availabilitySchema: z.ZodType<GetUserAvailabilityParams, unknown> = z.object({
   dateFrom: stringToDayjsZod,
   dateTo: stringToDayjsZod,
   eventTypeId: z.number().optional(),
@@ -373,7 +373,7 @@ export class UserAvailabilityService {
       duration,
       returnDateOverrides,
       bypassBusyCalendarTimes = false,
-      silentlyHandleCalendarFailures = false,
+      silentlyHandleCalendarFailures = true,
       mode = "none",
       withSource = false,
     } = params;
@@ -581,6 +581,10 @@ export class UserAvailabilityService {
       );
     }
 
+    // Showing slots goes on from the known bookings when a calendar cannot be read. Accepting a booking does
+    // not: a time that looks free here may be taken in that calendar, and the booking would double it.
+    const tolerateCalendarFailure = mode !== "booking";
+
     let busyTimes = [];
     try {
       const busyTimesService = getBusyTimesService();
@@ -600,21 +604,35 @@ export class UserAvailabilityService {
         duration,
         currentBookings: initialData?.currentBookings,
         bypassBusyCalendarTimes,
-        silentlyHandleCalendarFailures,
+        silentlyHandleCalendarFailures: silentlyHandleCalendarFailures && tolerateCalendarFailure,
         mode,
       });
     } catch (error) {
       log.error(`Error fetching busy times for user ${username}:`, error);
-      return {
-        busy: [],
-        timeZone: finalTimezone,
-        dateRanges: [],
-        oooExcludedDateRanges: [],
-        workingHours: [],
-        dateOverrides: [],
-        currentSeats: [],
-        datesOutOfOffice: undefined,
-      };
+      if (!tolerateCalendarFailure) {
+        return {
+          busy: [],
+          timeZone: finalTimezone,
+          dateRanges: [],
+          oooExcludedDateRanges: [],
+          workingHours: [],
+          dateOverrides: [],
+          currentSeats: [],
+          datesOutOfOffice: undefined,
+        };
+      }
+      // Keep the user's availability instead of wiping it when the external calendar fetch fails:
+      // fall back to the busy times from their known bookings so working hours still apply.
+      busyTimes = (initialData?.currentBookings || []).map((booking) => ({
+        start: dayjs(booking.startTime)
+          .subtract((booking.eventType?.beforeEventBuffer || 0) + (afterEventBuffer || 0), "minute")
+          .toDate(),
+        end: dayjs(booking.endTime)
+          .add((booking.eventType?.afterEventBuffer || 0) + (beforeEventBuffer || 0), "minute")
+          .toDate(),
+        title: booking.title,
+        source: "booking",
+      }));
     }
 
     const detailedBusyTimesWithSource: EventBusyDetails[] = [

@@ -34,6 +34,7 @@ type Organizer = {
 
 type EventType = {
   title: string;
+  description?: string | null;
   recurringEvent: Prisma.JsonValue | null;
   seatsPerTimeSlot: number | null;
   seatsShowAttendees: boolean | null;
@@ -90,7 +91,10 @@ export const buildCalEventFromBooking = async ({
   return {
     title: booking.title || "",
     type: (booking.eventType?.title as string) || booking.title || "",
-    description: booking.description || "",
+    // Booking.description holds the booker's notes. They are text (`additionalNotes`); `description` is the
+    // event type's description written by the host and the only one of the two that e-mails render as HTML.
+    description: booking.eventType?.description || "",
+    additionalNotes: booking.description || undefined,
     startTime: booking.startTime ? dayjs(booking.startTime).format() : "",
     endTime: booking.endTime ? dayjs(booking.endTime).format() : "",
     organizer: {

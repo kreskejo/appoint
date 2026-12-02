@@ -15,9 +15,11 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import cookieParser from "cookie-parser";
 import { Request } from "express";
 import helmet from "helmet";
+import qs from "qs";
 import { CalendarServiceExceptionFilter } from "./filters/calendar-service-exception.filter";
 import { TRPCExceptionFilter } from "./filters/trpc-exception.filter";
 import { HttpExceptionFilter } from "@/filters/http-exception.filter";
+import { compactValidationErrors } from "@/lib/validation-errors";
 import { PrismaExceptionFilter } from "@/filters/prisma-exception.filter";
 import { ZodExceptionFilter } from "@/filters/zod-exception.filter";
 
@@ -39,6 +41,9 @@ export const bootstrap = (app: NestExpressApplication): NestExpressApplication =
       },
       defaultVersion: VERSION_2024_04_15,
     });
+    // Express 5 no longer parses `ids[]=1&ids[]=2` into an array by default. The API documents that form,
+    // so the parser is set here, for the server and for the tests alike.
+    app.set("query parser", (str: string) => qs.parse(str, { arrayLimit: 1000 }));
     app.use(helmet());
     app.enableCors({
       origin: "*",
@@ -59,12 +64,13 @@ export const bootstrap = (app: NestExpressApplication): NestExpressApplication =
       new ValidationPipe({
         whitelist: true,
         transform: true,
+        // The input is not echoed back and the list of errors is bounded, see compactValidationErrors.
         validationError: {
-          target: true,
-          value: true,
+          target: false,
+          value: false,
         },
         exceptionFactory(errors: ValidationError[]): BadRequestException {
-          return new BadRequestException({ errors });
+          return new BadRequestException({ errors: compactValidationErrors(errors) });
         },
       })
     );

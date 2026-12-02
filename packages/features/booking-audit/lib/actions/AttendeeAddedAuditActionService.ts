@@ -80,8 +80,6 @@ export class AttendeeAddedAuditActionService implements IAuditActionService {
   }
 }
 
-export type AttendeeAddedAuditData = z.infer<typeof fieldsSchemaV1>;
-
 export type AttendeeAddedAuditDisplayData = {
   addedAttendees: string[];
 };

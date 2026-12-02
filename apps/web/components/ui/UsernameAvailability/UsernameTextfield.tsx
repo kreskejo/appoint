@@ -82,7 +82,7 @@ const UsernameTextfield = (props: ICustomUsernameProps & Partial<React.Component
     },
   });
 
-  const ActionButtons = () => {
+  const renderActionButtons = () => {
     return usernameIsAvailable && currentUsername !== inputUsernameValue ? (
       <div className="relative bottom-[6px] me-2 ms-2 flex flex-row space-x-2">
         <Button
@@ -152,14 +152,14 @@ const UsernameTextfield = (props: ICustomUsernameProps & Partial<React.Component
           )}
         </div>
         <div className="mt-7 hidden md:inline">
-          <ActionButtons />
+          {renderActionButtons()}
         </div>
       </div>
       {markAsError && <p className="mt-1 text-xs text-red-500">{t("username_already_taken")}</p>}
 
       {usernameIsAvailable && currentUsername !== inputUsernameValue && (
         <div className="mt-2 flex justify-end md:hidden">
-          <ActionButtons />
+          {renderActionButtons()}
         </div>
       )}
       <Dialog open={openDialogSaveUsername}>

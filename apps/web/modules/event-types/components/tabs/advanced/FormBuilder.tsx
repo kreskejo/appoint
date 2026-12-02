@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { useEffect, useState } from "react";
 import type { SubmitHandler, UseFormReturn } from "react-hook-form";
@@ -648,7 +649,7 @@ function FieldEditDialog({
                 <LearnMoreLink
                   t={t}
                   i18nKey="booking_questions_description"
-                  href="https://cal.com/help/event-types/booking-questions"
+                  href="event-types/booking-questions"
                 />
               }
             />
@@ -751,7 +752,7 @@ function FieldEditDialog({
                           } catch (err) {
                             if (err instanceof ZodError) {
                               fieldForm.setError("requireEmails", {
-                                message: err.errors[0]?.message || "Invalid input",
+                                message: err.issues[0]?.message || "Invalid input",
                               });
                             }
                           }
@@ -772,7 +773,7 @@ function FieldEditDialog({
                           } catch (err) {
                             if (err instanceof ZodError) {
                               fieldForm.setError("excludeEmails", {
-                                message: err.errors[0]?.message || "Invalid input",
+                                message: err.issues[0]?.message || "Invalid input",
                               });
                             }
                           }

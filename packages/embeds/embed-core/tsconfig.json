@@ -4,8 +4,7 @@
     "jsx": "react",
     "target": "ES2015",
     "module": "esnext",
-    "moduleResolution": "Node",
-    "baseUrl": ".",
+    "moduleResolution": "Bundler",
     "outDir": "dist",
     "paths": {
       "@calcom/embed-react": ["../embed-react/src"],

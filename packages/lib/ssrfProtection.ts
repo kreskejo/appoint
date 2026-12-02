@@ -33,7 +33,7 @@ const CLOUD_METADATA_ENDPOINTS: string[] = [
 
 const LOOPBACK_HOSTNAMES: string[] = ["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"];
 
-// Hostnames blocked on Cal.diy SaaS (includes metadata + loopback)
+// Hostnames blocked on Appoint SaaS (includes metadata + loopback)
 const BLOCKED_HOSTNAMES: string[] = [...CLOUD_METADATA_ENDPOINTS, ...LOOPBACK_HOSTNAMES];
 
 const CAL_AVATAR_PATH_REGEX = /^\/api\/avatar\/.+\.png$/;
@@ -59,6 +59,21 @@ function stripIPv6Brackets(hostname: string): string {
   return hostname;
 }
 
+// Cloud metadata services by address. Blocked at connect time even when private networks are allowed.
+const CLOUD_METADATA_ADDRESSES: readonly string[] = ["169.254.169.254", "169.254.169.253", "fd00:ec2::254"];
+
+function embeddedIPv4(parts: number[], firstPartIndex: number): ipaddr.IPv4 {
+  const high = parts[firstPartIndex];
+  const low = parts[firstPartIndex + 1];
+  return new ipaddr.IPv4([high >> 8, high & 0xff, low >> 8, low & 0xff]);
+}
+
+/**
+ * True for every address the server must not connect to on behalf of a user: anything that is not
+ * a public unicast address (loopback, private, link-local, CGNAT, multicast, broadcast, unspecified,
+ * reserved, ...). IPv6 forms that carry an IPv4 address (mapped, IPv4-compatible, NAT64, 6to4) are
+ * judged by the embedded address.
+ */
 export function isPrivateIP(ip: string): boolean {
   const cleanIp = stripIPv6Brackets(ip);
 
@@ -72,16 +87,68 @@ export function isPrivateIP(ip: string): boolean {
     if (addr.kind() === "ipv6") {
       const ipv6 = addr as ipaddr.IPv6;
       if (ipv6.isIPv4MappedAddress()) {
-        const ipv4 = ipv6.toIPv4Address();
-        return BLOCKED_IP_RANGES.includes(ipv4.range());
+        return ipv6.toIPv4Address().range() !== "unicast";
       }
+      const range = ipv6.range();
+      const parts = ipv6.parts;
+      // ::/96, the deprecated IPv4-compatible form (::127.0.0.1), includes :: and ::1
+      if (parts.slice(0, 6).every((part) => part === 0)) {
+        return true;
+      }
+      // NAT64 (64:ff9b::/96): the last 32 bits are the IPv4 destination
+      if (range === "rfc6052") {
+        return embeddedIPv4(parts, 6).range() !== "unicast";
+      }
+      // 6to4 (2002::/16): bits 16-48 are the IPv4 address of the relay target
+      if (range === "6to4") {
+        return embeddedIPv4(parts, 1).range() !== "unicast";
+      }
+      return range !== "unicast";
     }
 
-    return BLOCKED_IP_RANGES.includes(addr.range());
+    return addr.range() !== "unicast";
   } catch {
     // If parsing fails, treat as blocked for safety
     return true;
   }
+}
+
+function isCloudMetadataAddress(ip: string): boolean {
+  try {
+    let addr = ipaddr.parse(stripIPv6Brackets(ip));
+    if (addr.kind() === "ipv6" && (addr as ipaddr.IPv6).isIPv4MappedAddress()) {
+      addr = (addr as ipaddr.IPv6).toIPv4Address();
+    }
+    return CLOUD_METADATA_ADDRESSES.some((blocked) => {
+      const blockedAddr = ipaddr.parse(blocked);
+      return blockedAddr.kind() === addr.kind() && blockedAddr.toNormalizedString() === addr.toNormalizedString();
+    });
+  } catch {
+    return true;
+  }
+}
+
+// E2E tests run their webhook and calendar receivers on the loopback interface.
+export function isE2ELocalhostException(hostname: string): boolean {
+  if (process.env.NEXT_PUBLIC_IS_E2E !== "1") return false;
+  return hostname === "localhost" || hostname === "127.0.0.1";
+}
+
+// Operators of a self-hosted instance may allow private and loopback targets (internal webhooks).
+export function arePrivateNetworksAllowed(): boolean {
+  return IS_SELF_HOSTED && process.env.SSRF_ALLOW_PRIVATE_NETWORKS === "true";
+}
+
+/**
+ * Decides whether the server may open a connection to `address`, the address a socket is about to
+ * connect to. `hostname` is the name the address was resolved from (or the literal itself).
+ */
+export function isAddressAllowedForOutboundRequest(address: string, hostname?: string): boolean {
+  if (hostname !== undefined && isE2ELocalhostException(hostname)) return true;
+  if (!ipaddr.isValid(stripIPv6Brackets(address))) return false;
+  if (isCloudMetadataAddress(address)) return false;
+  if (arePrivateNetworksAllowed()) return true;
+  return !isPrivateIP(address);
 }
 
 // Check if hostname is a blocked cloud metadata endpoint or localhost
@@ -127,28 +194,29 @@ function validateUrlCore(urlString: string): SSRFValidationResult | { url: URL }
   }
 
   // E2E tests: allow localhost only
-  if (process.env.NEXT_PUBLIC_IS_E2E === "1") {
-    const isLocalhost = url.hostname === "localhost" || url.hostname === "127.0.0.1";
-    if (isLocalhost) {
-      return { isValid: true };
-    }
+  if (isE2ELocalhostException(url.hostname)) {
+    return { isValid: true };
   }
 
   // Always block cloud metadata endpoints (even self-hosted may run on AWS/GCP/Azure)
-  if (isCloudMetadataEndpoint(url.hostname)) {
+  const literalHost = stripIPv6Brackets(url.hostname);
+  if (isCloudMetadataEndpoint(url.hostname) || (ipaddr.isValid(literalHost) && isCloudMetadataAddress(literalHost))) {
     return { isValid: false, error: ERRORS.BLOCKED_HOSTNAME };
   }
 
-  // Self-hosted: allow HTTP and private IPs (for internal webhooks)
+  // Self-hosted: plain HTTP is allowed, since internal tools often have no certificate.
   // Still restrict to HTTP/HTTPS protocols only (no file://, ftp://, etc.)
   if (IS_SELF_HOSTED) {
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       return { isValid: false, error: ERRORS.INVALID_PROTOCOL };
     }
-    return { isValid: true };
-  }
-
-  if (url.protocol !== "https:") {
+    // Every user of the instance can make the server send requests (webhooks, calendar feeds,
+    // CalDAV). Reaching private and loopback addresses is therefore something the operator has to
+    // switch on, for example to deliver webhooks to a service in the same network.
+    if (process.env.SSRF_ALLOW_PRIVATE_NETWORKS === "true") {
+      return { isValid: true };
+    }
+  } else if (url.protocol !== "https:") {
     return { isValid: false, error: ERRORS.HTTPS_ONLY };
   }
 
@@ -166,8 +234,10 @@ function validateUrlCore(urlString: string): SSRFValidationResult | { url: URL }
 }
 
 /**
- * Async SSRF validation with DNS rebinding protection
- * Resolves hostname and checks all IPs against private ranges
+ * Async SSRF validation: resolves the hostname and checks all IPs against private ranges.
+ * On its own this does NOT stop DNS rebinding or redirects: whoever fetches the URL afterwards
+ * resolves the name again. Make the request with `safeFetch` (ssrfSafeFetch.ts), which checks the
+ * address the socket connects to.
  */
 export async function validateUrlForSSRF(urlString: string): Promise<SSRFValidationResult> {
   const result = validateUrlCore(urlString);
@@ -185,7 +255,9 @@ export async function validateUrlForSSRF(urlString: string): Promise<SSRFValidat
       }
     }
   } catch {
-    // Allow DNS failures to avoid breaking legitimate hosts with flaky DNS
+    // A failed lookup is not treated as a refusal here. This check is an early, friendly answer
+    // only: the name is resolved again when the request is made. The binding check is the one in
+    // ssrfSafeFetch.ts, at the moment the connection is opened, and it fails closed.
   }
 
   return { isValid: true };

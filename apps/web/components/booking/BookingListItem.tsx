@@ -40,7 +40,6 @@ import { Tooltip } from "@calcom/ui/components/tooltip";
 
 import assignmentReasonBadgeTitleMap from "@lib/booking/assignmentReasonBadgeTitleMap";
 
-import { WrongAssignmentDialog } from "../dialog/WrongAssignmentDialog";
 import { buildBookingLink } from "../../modules/bookings/lib/buildBookingLink";
 import { useBookingDetailsSheetStore } from "../../modules/bookings/store/bookingDetailsSheetStore";
 import type { BookingAttendee } from "../../modules/bookings/types";
@@ -228,7 +227,7 @@ function BookingListItem(booking: BookingItemProps) {
     t,
   } as BookingActionContext;
 
-  const RequestSentMessage = () => {
+  const renderRequestSentMessage = () => {
     return (
       <Badge startIcon="send" size="md" variant="gray" data-testid="request_reschedule_sent">
         {t("reschedule_request_sent")}
@@ -463,7 +462,7 @@ function BookingListItem(booking: BookingItemProps) {
               )}
               {isCancelled && booking.rescheduled && (
                 <div className="mt-2 inline-block md:hidden">
-                  <RequestSentMessage />
+                  {renderRequestSentMessage()}
                 </div>
               )}
             </div>
@@ -508,7 +507,7 @@ function BookingListItem(booking: BookingItemProps) {
           )}
           {isCancelled && booking.rescheduled && (
             <div className="hidden items-center md:flex">
-              <RequestSentMessage />
+              {renderRequestSentMessage()}
             </div>
           )}
           {shouldShowIndividualReportButton(actionContext) && (

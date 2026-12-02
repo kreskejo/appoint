@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 
+import { timingSafeEqualStrings } from "@calcom/lib/crypto";
 import logger from "@calcom/lib/logger";
 import { defaultHandler } from "@calcom/lib/server/defaultHandler";
 import { defaultResponder } from "@calcom/lib/server/defaultResponder";
@@ -54,16 +55,29 @@ async function postHandler(req: NextApiRequest, res: NextApiResponse) {
   const appKeys = await getAppKeys();
   const { open_verification_token } = feishuKeysSchema.parse(appKeys);
 
+  // Every event carries the verification token of the app: at the top level in the first event format,
+  // in `header` in the second one. Nothing is acted on without it, whatever the event type.
+  const eventToken = req.body?.token ?? req.body?.header?.token;
+  if (typeof eventToken !== "string" || !timingSafeEqualStrings(eventToken, open_verification_token)) {
+    return res.status(401).json({ code: 401, msg: "invalid verification token" });
+  }
+
   // used for events handler binding in feishu open platform, see
   // https://open.larksuite.com/document/ukTMukTMukTM/uUTNz4SN1MjL1UzM?lang=en-US
-  if (req.body.type === "url_verification" && req.body.token === open_verification_token) {
+  if (
+    req.body.type === "url_verification" &&
+    timingSafeEqualStrings(req.body.token, open_verification_token)
+  ) {
     log.debug("update token", req.body);
     return res.status(200).json({ challenge: req.body.challenge });
   }
 
   // used for receiving app_ticket, see
   // https://open.larksuite.com/document/uAjLw4CM/ukTMukTMukTM/application-v6/event/app_ticket-events
-  if (req.body.event?.type === "app_ticket" && open_verification_token === req.body.token) {
+  if (
+    req.body.event?.type === "app_ticket" &&
+    timingSafeEqualStrings(open_verification_token, req.body.token)
+  ) {
     const {
       body: {
         event: { app_ticket: appTicket },
@@ -117,6 +131,9 @@ async function postHandler(req: NextApiRequest, res: NextApiResponse) {
 
     return res.status(200).json({ code: 0, msg: "success" });
   }
+
+  // An event this handler has no use for is acknowledged, so that the request does not stay open
+  return res.status(200).json({ code: 0, msg: "ignored" });
 }
 
 export default defaultHandler({

@@ -1,3 +1,4 @@
+import { MembershipRolesGuard } from "@/modules/auth/guards/membership-roles/membership-roles.guard";
 import { SUCCESS_STATUS, X_CAL_SECRET_KEY } from "@calcom/platform-constants";
 import { MembershipRole } from "@calcom/platform-libraries";
 import type { User } from "@calcom/prisma/client";
@@ -41,7 +42,7 @@ import { UsersRepository } from "@/modules/users/users.repository";
   path: "/v2/oauth-clients/:clientId/users",
   version: API_VERSIONS_VALUES,
 })
-@UseGuards(ApiAuthGuard, OAuthClientGuard)
+@UseGuards(ApiAuthGuard, OAuthClientGuard, MembershipRolesGuard)
 @DocsTags("Deprecated: Platform / Managed Users")
 @ApiHeader({
   name: X_CAL_SECRET_KEY,

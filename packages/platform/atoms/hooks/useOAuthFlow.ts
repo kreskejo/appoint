@@ -70,6 +70,15 @@ export const useOAuthFlow = ({
   }, [clientAccessToken, isRefreshing, refreshUrl, onError, onSuccess, onTokenRefreshStart, onTokenRefreshSuccess, onTokenRefreshError]);
 
   useEffect(() => {
+    // Sign-out without a page load: the embedding app takes the access token away. The header was only
+    // ever set, never removed, so every atom went on with the previous user's token.
+    if (!accessToken) {
+      if (http.getAuthorizationHeader()) {
+        http.clearAuthorizationHeader();
+      }
+      setClientAccessToken("");
+      return;
+    }
     if (accessToken && http.getUrl() && prevAccessToken !== accessToken) {
       http.setAuthorizationHeader(accessToken);
       http
@@ -92,7 +101,10 @@ export const useOAuthFlow = ({
           }
         })
         .finally(() => {
-          setClientAccessToken(accessToken);
+          // not after a sign-out that happened while the request was under way
+          if (http.getAuthorizationHeader()) {
+            setClientAccessToken(accessToken);
+          }
         });
     }
   }, [accessToken, clientId, refreshUrl, prevAccessToken, onError, onSuccess, onTokenRefreshStart, onTokenRefreshSuccess, onTokenRefreshError]);

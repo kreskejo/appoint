@@ -1,5 +1,6 @@
 import { handleNoShowFee } from "@calcom/features/bookings/lib/payment/handleNoShowFee";
 import { BookingRepository } from "@calcom/features/bookings/repositories/BookingRepository";
+import { BookingAccessService } from "@calcom/features/bookings/services/BookingAccessService";
 import { ErrorCode } from "@calcom/lib/errorCodes";
 import { ErrorWithCode } from "@calcom/lib/errors";
 import type { PrismaClient } from "@calcom/prisma";
@@ -14,7 +15,22 @@ interface ChargeCardHandlerOptions {
   input: TChargeCardInputSchema;
 }
 export const chargeCardHandler = async ({ ctx, input }: ChargeCardHandlerOptions) => {
-  const { prisma } = ctx;
+  const { prisma, user } = ctx;
+
+  // bookingId comes from the client: only the organizer, a host or a team admin may charge the fee
+  const bookingAccessService = new BookingAccessService(prisma);
+  const isAuthorized = await bookingAccessService.doesUserIdHaveAccessToBooking({
+    userId: user.id,
+    bookingId: input.bookingId,
+  });
+
+  if (!isAuthorized) {
+    throw new TRPCError({
+      code: "UNAUTHORIZED",
+      message: "You are not authorized to charge this booking",
+    });
+  }
+
   const bookingRepository = new BookingRepository(prisma);
 
   const booking = await bookingRepository.getBookingForPaymentProcessing(input.bookingId);

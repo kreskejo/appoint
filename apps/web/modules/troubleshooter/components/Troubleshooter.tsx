@@ -54,7 +54,7 @@ const TroubleshooterComponent = ({ month }: TroubleshooterProps) => {
             <TroubleshooterSidebar />
           </div>
 
-          <div className="ml[-1px] border-subtle  sticky top-0 [grid-area:main]">
+          <div className="border-subtle sticky top-0 [grid-area:main]">
             <LargeCalendar extraDays={extraDays} />
           </div>
         </div>

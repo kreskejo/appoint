@@ -4,9 +4,8 @@
     "jsx": "react-jsx",
     "resolveJsonModule": true,
     "experimentalDecorators": true,
-    "baseUrl": "./src",
     "paths": {
-      "@coss/ui/*": ["./*"]
+      "@coss/ui/*": ["./src/*"]
     }
   },
   "include": ["src/**/*"],

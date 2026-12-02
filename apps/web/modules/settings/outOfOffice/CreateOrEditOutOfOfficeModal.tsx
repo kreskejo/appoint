@@ -12,7 +12,6 @@ import { DialogContent, DialogFooter, DialogHeader } from "@calcom/ui/components
 import {
   Checkbox,
   DateRangePicker,
-  Input,
   Label,
   Select,
   Switch,

@@ -5,9 +5,9 @@
     "jsx": "react-jsx",
     "esModuleInterop": true,
     "outDir": "dist",
+    "rootDir": "./src",
     "noEmitOnError": false,
     "target": "ES2020",
-    "baseUrl": ".",
     "resolveJsonModule": true
   },
   "include": [

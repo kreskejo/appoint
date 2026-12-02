@@ -3,6 +3,7 @@ import { getUsernameList } from "@calcom/features/eventtypes/lib/defaultEvents";
 import { getEventTypesPublic } from "@calcom/features/eventtypes/lib/getEventTypesPublic";
 import { getBrandingForUser } from "@calcom/features/profile/lib/getBranding";
 import { UserRepository } from "@calcom/features/users/repositories/UserRepository";
+import { truncateBio } from "@calcom/lib/bio";
 import { DEFAULT_DARK_BRAND_COLOR, DEFAULT_LIGHT_BRAND_COLOR } from "@calcom/lib/constants";
 import { getUserAvatarUrl } from "@calcom/lib/getAvatarUrl";
 import logger from "@calcom/lib/logger";
@@ -107,7 +108,8 @@ export const getServerSideProps: GetServerSideProps<UserPageProps> = async (cont
 
     // EXAMPLE - context.params: { orgSlug: 'acme', user: 'member0+owner1' }
     // EXAMPLE - context.query: { redirect: 'undefined', orgRedirection: 'undefined', user: 'member0+owner1' }
-    const originalQueryString = new URLSearchParams(context.query as Record<string, string>).toString();
+    // encode() repeats a key for every value; URLSearchParams would join array values with a comma
+    const originalQueryString = new URLSearchParams(encode(context.query)).toString();
     const destinationWithQuery = `${destinationUrl}?${originalQueryString}`;
     log.debug(`Dynamic group detected, redirecting to ${destinationUrl}`);
     return {
@@ -179,9 +181,11 @@ export const getServerSideProps: GetServerSideProps<UserPageProps> = async (cont
     };
   }
 
-  const safeBio = markdownToSafeHTML(user.bio) || "";
+  // Converted on every anonymous view: never hand the converters more than a bio may hold.
+  const boundedBio = truncateBio(user.bio);
+  const safeBio = markdownToSafeHTML(boundedBio) || "";
 
-  const markdownStrippedBio = stripMarkdown(user?.bio || "");
+  const markdownStrippedBio = stripMarkdown(boundedBio);
   const org = usersInOrgContext[0].profile.organization;
 
   return {
@@ -189,7 +193,7 @@ export const getServerSideProps: GetServerSideProps<UserPageProps> = async (cont
       users: usersInOrgContext.map((user) => ({
         name: user.name,
         username: user.username,
-        bio: user.bio,
+        bio: user.bio ? truncateBio(user.bio) : user.bio,
         avatarUrl: user.avatarUrl,
         verified: user.verified,
         profile: user.profile,

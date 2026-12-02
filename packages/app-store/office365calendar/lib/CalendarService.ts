@@ -6,7 +6,8 @@ import {
   CalendarAppDelegationCredentialConfigurationError,
   CalendarAppDelegationCredentialInvalidGrantError,
 } from "@calcom/lib/CalendarAppError";
-import { handleErrorsJson, handleErrorsRaw } from "@calcom/lib/errors";
+import { assertSuccessfulDeletion } from "@calcom/lib/assertSuccessfulDeletion";
+import { handleErrorsJson } from "@calcom/lib/errors";
 import logger from "@calcom/lib/logger";
 import type { BufferedBusyTime } from "@calcom/types/BufferedBusyTime";
 import type {
@@ -358,7 +359,7 @@ class Office365CalendarService implements Calendar {
         method: "DELETE",
       });
 
-      handleErrorsRaw(response);
+      assertSuccessfulDeletion(response);
     } catch (error) {
       this.log.error(error);
 

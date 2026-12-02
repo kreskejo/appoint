@@ -31,7 +31,7 @@ export function TroubleshooterHeader({ extraDays, isMobile }: { extraDays: numbe
     return selectedDate.format("YYYY") === endDate.format("YYYY");
   };
   const formattedMonth = new Intl.DateTimeFormat(i18n.language, { month: "short" });
-  const FormattedSelectedDateRange = () => {
+  const renderFormattedSelectedDateRange = () => {
     return (
       <h3 className="min-w-[150px] text-base font-semibold leading-4">
         {formattedMonth.format(selectedDate.toDate())} {selectedDate.format("D")}
@@ -47,7 +47,7 @@ export function TroubleshooterHeader({ extraDays, isMobile }: { extraDays: numbe
   return (
     <div className="border-default relative z-10 flex border-b px-5 py-4 ltr:border-l rtl:border-r">
       <div className="flex items-center gap-5 rtl:grow">
-        <FormattedSelectedDateRange />
+        {renderFormattedSelectedDateRange()}
         <ButtonGroup>
           <Button
             className="group rtl:ml-1 rtl:rotate-180"

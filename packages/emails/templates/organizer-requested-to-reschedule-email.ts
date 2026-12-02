@@ -1,18 +1,25 @@
 import { EMAIL_FROM_NAME } from "@calcom/lib/constants";
-import type { CalendarEvent } from "@calcom/types/Calendar";
+import type { CalendarEvent, Person } from "@calcom/types/Calendar";
 
 import generateIcsFile, { GenerateIcsRole } from "../lib/generateIcsFile";
 import renderEmail from "../src/renderEmail";
 import OrganizerScheduledEmail from "./organizer-scheduled-email";
 
 export default class OrganizerRequestedToRescheduleEmail extends OrganizerScheduledEmail {
-  private metadata: { rescheduleLink: string };
-  constructor(calEvent: CalendarEvent, metadata: { rescheduleLink: string }) {
-    super({ calEvent });
-    this.metadata = metadata;
+  constructor(calEvent: CalendarEvent, _metadata: { rescheduleLink: string }, teamMember?: Person) {
+    super({ calEvent, teamMember });
+    this.t = (teamMember ?? calEvent.organizer).language.translate;
   }
+  protected getTimezone() {
+    return this.teamMember?.timeZone ?? super.getTimezone();
+  }
+
+  protected getLocale() {
+    return this.teamMember?.language.locale ?? super.getLocale();
+  }
+
   protected async getNodeMailerPayload(): Promise<Record<string, unknown>> {
-    const toAddresses = [this.calEvent.organizer.email];
+    const recipient = this.teamMember ?? this.calEvent.organizer;
 
     return {
       icalEvent: generateIcsFile({
@@ -21,7 +28,7 @@ export default class OrganizerRequestedToRescheduleEmail extends OrganizerSchedu
         status: "CANCELLED",
       }),
       from: `${EMAIL_FROM_NAME} <${this.getMailerOptions().from}>`,
-      to: toAddresses.join(","),
+      to: recipient.email,
       subject: `${this.t("rescheduled_event_type_subject", {
         eventType: this.calEvent.type,
         name: this.calEvent.attendees[0].name,
@@ -29,7 +36,8 @@ export default class OrganizerRequestedToRescheduleEmail extends OrganizerSchedu
       })}`,
       html: await renderEmail("OrganizerRequestedToRescheduleEmail", {
         calEvent: this.calEvent,
-        attendee: this.calEvent.organizer,
+        attendee: recipient,
+        teamMember: this.teamMember,
       }),
       text: this.getTextBody(
         this.t("request_reschedule_title_organizer", {

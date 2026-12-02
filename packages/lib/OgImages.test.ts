@@ -1,11 +1,51 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  getOGImageVersion,
-  constructMeetingImage,
+  App,
   constructAppImage,
   constructGenericImage,
+  constructMeetingImage,
+  Generic,
+  getAllowedOgImageUrl,
+  getAppLogoOgImageUrl,
+  getOGImageVersion,
+  Meeting,
 } from "./OgImages";
+
+type ImgElementProps = {
+  src?: string;
+  width?: number | string;
+  height?: number | string;
+};
+
+/**
+ * Walks a React element tree, expanding plain function components (none of the
+ * OG image components use hooks), and collects the props of every `<img>` element.
+ */
+const collectImgElements = (node: unknown): ImgElementProps[] => {
+  if (node === null || typeof node !== "object") {
+    return [];
+  }
+  if (Array.isArray(node)) {
+    return node.flatMap((child) => collectImgElements(child));
+  }
+  const element = node as { type?: unknown; props?: Record<string, unknown> };
+  const props = (element.props ?? {}) as Record<string, unknown>;
+  if (typeof element.type === "function") {
+    const component = element.type as (componentProps: Record<string, unknown>) => unknown;
+    return collectImgElements(component(props));
+  }
+  if (element.type === "img") {
+    return [
+      {
+        src: props.src as string | undefined,
+        width: props.width as number | string | undefined,
+        height: props.height as number | string | undefined,
+      },
+    ];
+  }
+  return collectImgElements(props.children);
+};
 
 describe("OgImages", () => {
   describe("getOGImageVersion", () => {
@@ -115,5 +155,102 @@ describe("OgImages", () => {
       const v2 = await getOGImageVersion("generic");
       expect(v1).toBe(v2);
     });
+  });
+
+  describe("Satori only renders <img> elements with numeric dimensions", () => {
+    it("Meeting passes numeric width/height for the background, logo and avatars", () => {
+      const imgs = collectImgElements(
+        Meeting({
+          title: "30min",
+          profile: { name: "Jane Doe", image: `${process.env.NEXT_PUBLIC_WEBAPP_URL}/api/avatar/jane.png` },
+          users: [{ name: "John Doe", username: "johndoe" }],
+        })
+      );
+
+      expect(imgs).toHaveLength(3); // background, logo, avatar
+      for (const img of imgs) {
+        expect(typeof img.width).toBe("number");
+      }
+      expect(imgs.some((img) => img.width === 350)).toBe(true); // logo
+      expect(imgs.some((img) => img.width === 160 && img.height === 160)).toBe(true); // avatar
+      expect(imgs.some((img) => img.width === 1200 && img.height === 600)).toBe(true); // background
+    });
+
+    it("App passes numeric width/height for the background, logo and app icon", () => {
+      const imgs = collectImgElements(
+        App({
+          name: "TestApp",
+          description: "A test app",
+          slug: "test-app",
+          logoUrl: "/api/app-store/test-app/icon.svg",
+        })
+      );
+
+      expect(imgs).toHaveLength(3); // background, logo, app icon
+      for (const img of imgs) {
+        expect(typeof img.width).toBe("number");
+      }
+      expect(imgs.some((img) => img.width === 150)).toBe(true); // logo
+      expect(imgs.some((img) => img.width === 172 && img.height === 172)).toBe(true); // app icon
+    });
+
+    it("Generic passes numeric width/height for the background and logo", () => {
+      const imgs = collectImgElements(Generic({ title: "Login", description: "Sign in" }));
+
+      expect(imgs).toHaveLength(2); // background, logo
+      for (const img of imgs) {
+        expect(typeof img.width).toBe("number");
+      }
+      expect(imgs.some((img) => img.width === 350)).toBe(true); // logo
+    });
+  });
+});
+
+describe("OG images only fetch images of this instance (R2B-01)", () => {
+  const webapp = process.env.NEXT_PUBLIC_WEBAPP_URL as string;
+  const srcs = (node: unknown) => collectImgElements(node).map((img) => String(img.src));
+  const internalHosts = /attacker|169\.254|10\.13|vm-research|evil/;
+
+  it.each([
+    "http://vm-research:9912/secret.png?hostname",
+    "http://169.254.169.254/latest/meta-data/",
+    "https://attacker.example/redir",
+    "http://10.13.37.91/secret.svg",
+    `${webapp}.evil.example/x.png`,
+    `${webapp.replace("://", "://user@")}/x.png`,
+    "https://eu.ui-avatars.com.evil.example/api/",
+    "http://eu.ui-avatars.com/api/",
+    "file:///etc/passwd",
+    "data:image/svg+xml,<svg/>",
+  ])("does not render the client-supplied meeting image %s", (image) => {
+    expect(getAllowedOgImageUrl(image)).toBeNull();
+    const rendered = srcs(Meeting({ title: "t", profile: { name: "P", image }, users: [] }));
+    expect(rendered.some((src) => internalHosts.test(src) || src === image)).toBe(false);
+    expect(rendered.every((src) => src.startsWith(webapp))).toBe(true);
+  });
+
+  it("still renders avatars of this instance and the placeholder avatar", () => {
+    const own = `${webapp}/api/avatar/abc.png`;
+    const placeholder = "https://eu.ui-avatars.com/api/?name=Team";
+    expect(srcs(Meeting({ title: "t", profile: { name: "P", image: own }, users: [] }))).toContain(own);
+    expect(srcs(Meeting({ title: "t", profile: { name: "P", image: placeholder }, users: [] }))).toContain(
+      placeholder
+    );
+  });
+
+  it.each([".evil.example/x.png", "@evil.example/x.png", "//evil.example/x.png", "/\\evil.example/x", "http://evil.example/x.png", ""])(
+    "does not build an app logo URL from %s",
+    (logoUrl) => {
+      expect(getAppLogoOgImageUrl(logoUrl)).toBeNull();
+      const rendered = srcs(App({ name: "n", description: "d", slug: "s", logoUrl }));
+      expect(rendered.some((src) => src.includes("evil"))).toBe(false);
+    }
+  );
+
+  it("keeps app logo paths of this instance", () => {
+    expect(getAppLogoOgImageUrl("/app-store/zoomvideo/icon.svg")).toBe(`${webapp}/app-store/zoomvideo/icon.svg`);
+    expect(srcs(App({ name: "n", description: "d", slug: "s", logoUrl: "/app-store/zoomvideo/icon.svg" }))).toContain(
+      `${webapp}/app-store/zoomvideo/icon.svg`
+    );
   });
 });

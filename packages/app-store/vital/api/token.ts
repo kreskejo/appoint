@@ -12,6 +12,10 @@ import { initVitalClient, vitalEnv } from "../lib/client";
  * @param res
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  // Creates a Vital user and a credential: not something a link or an image tag may trigger
+  if (req.method !== "POST") {
+    return res.status(405).json({ message: "Method not allowed" });
+  }
   // Get user id
   const calcomUserId = req.session?.user?.id;
   if (!calcomUserId) {

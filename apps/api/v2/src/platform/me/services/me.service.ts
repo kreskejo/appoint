@@ -26,14 +26,23 @@ export class MeService {
     const { user, updateData } = params;
     const update = { ...updateData };
 
+    // A schedule id is only a number; without this check a caller could point their default
+    // schedule at someone else's and read it back through GET /v2/schedules/default.
+    if (update.defaultScheduleId !== undefined) {
+      await this.schedulesService.getUserSchedule(user.id, update.defaultScheduleId);
+    }
+
+    // The pending e-mail change is written by this service only. The web confirmation step trusts
+    // it, so a caller must not be able to place an address of their choosing there.
+    if (update.metadata && "emailChangeWaitingForVerification" in update.metadata) {
+      const { emailChangeWaitingForVerification: _ignored, ...metadata } = update.metadata;
+      update.metadata = metadata;
+    }
+
     if (update.timeZone && user.defaultScheduleId) {
-      await this.schedulesService.updateUserSchedule(
-        user,
-        user.defaultScheduleId,
-        {
-          timeZone: update.timeZone,
-        }
-      );
+      await this.schedulesService.updateUserSchedule(user, user.defaultScheduleId, {
+        timeZone: update.timeZone,
+      });
     }
 
     const isEmailVerificationEnabled = user.isPlatformManaged
@@ -48,14 +57,13 @@ export class MeService {
       const secondaryEmail = await this.usersRepository.findVerifiedSecondaryEmail(user.id, newEmail);
 
       if (secondaryEmail && secondaryEmail.emailVerified) {
-        const updatedUser =
-          await this.usersRepository.swapPrimaryEmailWithSecondaryEmail(
-            user.id,
-            secondaryEmail.id,
-            user.email,
-            user.emailVerified,
-            newEmail
-          );
+        const updatedUser = await this.usersRepository.swapPrimaryEmailWithSecondaryEmail(
+          user.id,
+          secondaryEmail.id,
+          user.email,
+          user.emailVerified,
+          newEmail
+        );
 
         return {
           updatedUser,
@@ -73,9 +81,7 @@ export class MeService {
     }
 
     const updatedUser =
-      Object.keys(update).length > 0
-        ? await this.usersRepository.update(user.id, update)
-        : user;
+      Object.keys(update).length > 0 ? await this.usersRepository.update(user.id, update) : user;
 
     if (sendEmailVerification && newEmail) {
       await sendChangeOfEmailVerification({

@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { useInitalizeTroubleshooterStore } from "@calcom/features/troubleshooter/store";
 import useMediaQuery from "@calcom/lib/hooks/useMediaQuery";
 import classNames from "@calcom/ui/classNames";

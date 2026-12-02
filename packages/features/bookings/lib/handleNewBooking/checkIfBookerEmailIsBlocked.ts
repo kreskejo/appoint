@@ -16,9 +16,11 @@ export const checkIfBookerEmailIsBlocked = async ({
   verificationCode?: string;
   isReschedule: boolean;
 }) => {
-  const baseEmail = extractBaseEmail(bookerEmail);
+  // Stored addresses are lower-case; without normalising, "User@Example.com" would not be recognised as the
+  // protected address "user@example.com".
+  const baseEmail = extractBaseEmail(bookerEmail).toLowerCase();
 
-  const blacklistedByEnv = getBlacklistedGuestEmails().includes(baseEmail.toLowerCase());
+  const blacklistedByEnv = getBlacklistedGuestEmails().includes(baseEmail);
 
   const user = await prisma.user.findFirst({
     where: {
@@ -65,7 +67,7 @@ export const checkIfBookerEmailIsBlocked = async ({
       let isValid = false;
 
       try {
-        isValid = await verifyCodeUnAuthenticated(baseEmail, verificationCode);
+        isValid = await verifyCodeUnAuthenticated(bookerEmail, verificationCode);
       } catch {
         throw new ErrorWithCode(
           ErrorCode.UnableToValidateVerificationCode,

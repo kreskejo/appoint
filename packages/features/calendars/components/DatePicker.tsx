@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { useEffect } from "react";
 import { shallow } from "zustand/shallow";
 
@@ -282,7 +283,7 @@ const Days = ({
    * Takes care of selecting a valid date in the month if the selected date is not available in the month
    */
 
-  const useHandleInitialDateSelection = () => {
+  const handleInitialDateSelection = () => {
     // Don't auto-select date when slots view on small screen is enabled on mobile
     if (slotsViewOnSmallScreen) {
       return;
@@ -311,7 +312,7 @@ const Days = ({
     }
   };
 
-  useEffect(useHandleInitialDateSelection);
+  useEffect(handleInitialDateSelection);
 
   return (
     <>

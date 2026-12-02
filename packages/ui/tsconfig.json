@@ -9,6 +9,7 @@
     "../types/next.d.ts",
     "../types/tanstack-table.d.ts",
     "../types/business-days-plugin.d.ts",
+    "../types/testing-matchers.d.ts",
     "**/*.ts",
     "**/*.tsx"
   ],

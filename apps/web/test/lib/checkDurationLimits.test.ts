@@ -39,7 +39,7 @@ describe("Check Duration Limits Tests", () => {
     mockGetTotalBookingDuration.mockResolvedValue(60);
     await expect(
       checkDurationLimits({ PER_DAY: 60 }, MOCK_DATA.startDate, MOCK_DATA.id)
-    ).rejects.toThrowError();
+    ).rejects.toThrow();
   });
   it("Should pass with multiple duration limits", async () => {
     mockGetTotalBookingDuration.mockResolvedValue(30);
@@ -91,7 +91,7 @@ describe("Check Duration Limits Tests", () => {
         MOCK_DATA.startDate,
         MOCK_DATA.id
       )
-    ).rejects.toThrowError();
+    ).rejects.toThrow();
   });
 });
 
@@ -110,6 +110,45 @@ describe("Check Duration Limit Tests", () => {
   });
 });
 
+describe("Check Duration Limit time zone", () => {
+  // 2022-10-01T03:30 in Asia/Kolkata, but still 2022-09-30 in UTC.
+  const eventStartDate = dayjs("2022-09-30T22:00:00Z").toDate();
+
+  it("Should count bookings over the day of the organizer time zone", async () => {
+    mockGetTotalBookingDuration.mockClear();
+    mockGetTotalBookingDuration.mockResolvedValue(0);
+
+    await checkDurationLimit({
+      key: "PER_DAY",
+      limitingNumber: 60,
+      eventStartDate,
+      eventId: MOCK_DATA.id,
+      timeZone: "Asia/Kolkata",
+    });
+
+    expect(mockGetTotalBookingDuration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startDate: new Date("2022-09-30T18:30:00.000Z"),
+        endDate: new Date("2022-10-01T18:29:59.999Z"),
+      })
+    );
+  });
+
+  it("Should pass the organizer time zone through checkDurationLimits", async () => {
+    mockGetTotalBookingDuration.mockClear();
+    mockGetTotalBookingDuration.mockResolvedValue(0);
+
+    await checkDurationLimits({ PER_DAY: 60 }, eventStartDate, MOCK_DATA.id, undefined, "Asia/Kolkata");
+
+    expect(mockGetTotalBookingDuration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startDate: new Date("2022-09-30T18:30:00.000Z"),
+        endDate: new Date("2022-10-01T18:29:59.999Z"),
+      })
+    );
+  });
+});
+
 describe("Duration limit validation", () => {
   it("Should validate limit where ranges have ascending values", () => {
     expect(validateIntervalLimitOrder({ PER_DAY: 30, PER_MONTH: 60 })).toBe(true);
@@ -122,5 +161,16 @@ describe("Duration limit validation", () => {
   });
   it("Should validate empty limit", () => {
     expect(validateIntervalLimitOrder({})).toBe(true);
+  });
+  it("Should accept equal values regardless of key order", () => {
+    expect(validateIntervalLimitOrder({ PER_WEEK: 60, PER_DAY: 60 })).toBe(true);
+    expect(validateIntervalLimitOrder({ PER_MONTH: 10, PER_WEEK: 5, PER_DAY: 5 })).toBe(true);
+    // Postgres jsonb returns keys shorter-first, so a saved PER_YEAR can come back before PER_MONTH
+    expect(validateIntervalLimitOrder({ PER_DAY: 1, PER_YEAR: 5, PER_MONTH: 5 })).toBe(true);
+    expect(validateIntervalLimitOrder({ PER_YEAR: 1, PER_MONTH: 1, PER_WEEK: 1, PER_DAY: 1 })).toBe(true);
+  });
+  it("Should invalidate an incorrect limit regardless of key order", () => {
+    expect(validateIntervalLimitOrder({ PER_WEEK: 2, PER_DAY: 3 })).toBe(false);
+    expect(validateIntervalLimitOrder({ PER_MONTH: 5, PER_WEEK: 3, PER_DAY: 5 })).toBe(false);
   });
 });

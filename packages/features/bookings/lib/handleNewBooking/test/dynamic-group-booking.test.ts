@@ -313,7 +313,7 @@ describe("handleNewBooking", () => {
               await handleNewBooking({
                 bookingData: mockBookingData,
               })
-          ).rejects.toThrowError(ErrorCode.FixedHostsUnavailableForBooking);
+          ).rejects.toThrow(ErrorCode.FixedHostsUnavailableForBooking);
         },
         timeout
       );
@@ -402,7 +402,7 @@ describe("handleNewBooking", () => {
               await handleNewBooking({
                 bookingData: mockBookingData,
               })
-          ).rejects.toThrowError(ErrorCode.FixedHostsUnavailableForBooking);
+          ).rejects.toThrow(ErrorCode.FixedHostsUnavailableForBooking);
         },
         timeout
       );

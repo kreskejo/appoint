@@ -1,7 +1,12 @@
+import { OAuthSessionBindingService } from "@/modules/oauth-session-binding/oauth-session-binding.service";
+import { openOAuthState } from "@/lib/oauth-state/oauth-state";
+import { safeCallbackRedirect } from "@/lib/safe-redirect/safe-redirect";
 import { API_VERSIONS_VALUES } from "@/lib/api-versions";
 import { API_KEY_OR_ACCESS_TOKEN_HEADER } from "@/lib/docs/headers";
 import { GetUser } from "@/modules/auth/decorators/get-user/get-user.decorator";
 import { ApiAuthGuard } from "@/modules/auth/guards/api-auth/api-auth.guard";
+import { PermissionsGuard } from "@/modules/auth/guards/permissions/permissions.guard";
+import { Permissions } from "@/modules/auth/decorators/permissions/permissions.decorator";
 import {
   ConferencingAppsOauthUrlOutputDto,
   GetConferencingAppsOauthUrlResponseDto,
@@ -39,7 +44,7 @@ import { ApiHeader, ApiOperation, ApiParam, ApiTags as DocsTags } from "@nestjs/
 import { plainToInstance } from "class-transformer";
 import { Request } from "express";
 
-import { GOOGLE_MEET, ZOOM, SUCCESS_STATUS, OFFICE_365_VIDEO, CAL_VIDEO } from "@calcom/platform-constants";
+import { GOOGLE_MEET, ZOOM, SUCCESS_STATUS, OFFICE_365_VIDEO, CAL_VIDEO, APPS_READ, APPS_WRITE } from "@calcom/platform-constants";
 
 export type OAuthCallbackState = {
   accessToken: string;
@@ -61,12 +66,14 @@ export class ConferencingController {
   constructor(
     private readonly conferencingService: ConferencingService,
     private readonly config: ConfigService,
-    private readonly httpService: HttpService
+    private readonly httpService: HttpService,
+    private readonly oauthSessionBinding: OAuthSessionBindingService
   ) {}
 
   @Post("/:app/connect")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_WRITE])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @ApiOperation({ summary: "Connect your conferencing application" })
   @ApiParam({
@@ -85,7 +92,8 @@ export class ConferencingController {
 
   @Get("/:app/oauth/auth-url")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_WRITE])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @ApiOperation({ summary: "Get OAuth conferencing app auth URL" })
   @ApiParam({
@@ -138,53 +146,62 @@ export class ConferencingController {
     required: true,
   })
   async save(
-    @Query("state") state: string,
+    @Req() req: Request,
     @Param("app") app: string,
-    @Query("code") code: string,
-    @Query("error") error: string | undefined,
-    @Query("error_description") error_description: string | undefined
-  ): Promise<{ url: string }> {
-    if (!state) {
-      throw new BadRequestException("Missing `state` query param");
-    }
+  ): Promise<{ url: string; statusCode?: number }> {
+    // The browser first shows the web app which account is signed in; see OAuthSessionBindingService.
+    const bound = await this.oauthSessionBinding.bind(req);
+    if ("redirect" in bound) return { url: bound.redirect, statusCode: HttpStatus.FOUND };
+    const { code, error, error_description } = bound.query;
+    // The provider hands back the state this server sealed; anything else is refused here.
+    const state = openOAuthState(bound.query.state);
 
-    const decodedCallbackState: OAuthCallbackState = JSON.parse(state);
-    try {
-      if (error) {
-        throw new BadRequestException(error_description);
+    // Every return address below comes from the `state` query parameter, which the caller controls.
+    const result = await (async (): Promise<{ url: string }> => {
+      if (!state) {
+        throw new BadRequestException("Missing `state` query param");
       }
 
-      if (decodedCallbackState.teamId && decodedCallbackState.orgId) {
-        const apiUrl = this.config.get("api.url");
-        const url = `${apiUrl}/organizations/${decodedCallbackState.orgId}/teams/${decodedCallbackState.teamId}/conferencing/${app}/oauth/callback`;
-        const params: Record<string, string | undefined> = { state, code, error, error_description };
-        const headers = {
-          Authorization: `Bearer ${decodedCallbackState.accessToken}`,
-        };
-        try {
-          const response = await this.httpService.axiosRef.get(url, { params, headers });
-          const redirectUrl = response.data?.url || decodedCallbackState.onErrorReturnTo || "";
-          return { url: redirectUrl };
-        } catch (err) {
-          const fallbackUrl = decodedCallbackState.onErrorReturnTo || "";
-          return { url: fallbackUrl };
+      const decodedCallbackState: OAuthCallbackState = JSON.parse(state);
+      try {
+        if (error) {
+          throw new BadRequestException(error_description);
         }
-      }
 
-      return this.conferencingService.connectOauthApps(app, code, decodedCallbackState);
-    } catch (error) {
-      if (error instanceof HttpException || error instanceof Error) {
-        this.logger.error(error.message);
+        if (decodedCallbackState.teamId && decodedCallbackState.orgId) {
+          const apiUrl = this.config.get("api.url");
+          const url = `${apiUrl}/organizations/${decodedCallbackState.orgId}/teams/${decodedCallbackState.teamId}/conferencing/${app}/oauth/callback`;
+          const params: Record<string, string | undefined> = { state, code, error, error_description };
+          const headers = {
+            Authorization: `Bearer ${decodedCallbackState.accessToken}`,
+          };
+          try {
+            const response = await this.httpService.axiosRef.get(url, { params, headers });
+            const redirectUrl = response.data?.url || decodedCallbackState.onErrorReturnTo || "";
+            return { url: redirectUrl };
+          } catch (err) {
+            const fallbackUrl = decodedCallbackState.onErrorReturnTo || "";
+            return { url: fallbackUrl };
+          }
+        }
+
+        return this.conferencingService.connectOauthApps(app, code, decodedCallbackState);
+      } catch (error) {
+        if (error instanceof HttpException || error instanceof Error) {
+          this.logger.error(error.message);
+        }
+        return {
+          url: decodedCallbackState.onErrorReturnTo ?? "",
+        };
       }
-      return {
-        url: decodedCallbackState.onErrorReturnTo ?? "",
-      };
-    }
+    })();
+    return { ...result, url: safeCallbackRedirect(result.url) };
   }
 
   @Get("/")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_READ])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @ApiOperation({ summary: "List your conferencing applications" })
   async listInstalledConferencingApps(
@@ -199,7 +216,8 @@ export class ConferencingController {
 
   @Post("/:app/default")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_WRITE])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @ApiOperation({ summary: "Set your default conferencing application" })
   @ApiParam({
@@ -218,7 +236,8 @@ export class ConferencingController {
 
   @Get("/default")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_READ])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @ApiOperation({ summary: "Get your default conferencing application" })
   async getDefault(@GetUser() user: UserWithProfile): Promise<GetDefaultConferencingAppOutputResponseDto> {
@@ -228,7 +247,8 @@ export class ConferencingController {
 
   @Delete("/:app/disconnect")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_WRITE])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @ApiOperation({ summary: "Disconnect your conferencing application" })
   @ApiParam({

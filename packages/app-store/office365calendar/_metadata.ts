@@ -1,3 +1,4 @@
+import { productName as APP_NAME } from "@calcom/i18n/brand";
 import type { AppMeta } from "@calcom/types/App";
 
 export const metadata = {
@@ -10,11 +11,11 @@ export const metadata = {
   category: "calendar",
   categories: ["calendar"],
   logo: "icon.svg",
-  publisher: "Cal.diy",
+  publisher: APP_NAME,
   slug: "office365-calendar",
   dirName: "office365calendar",
   url: "https://cal.com/",
-  email: "help@cal.com",
+  email: "support@example.com",
   isOAuth: true,
 } as AppMeta;
 

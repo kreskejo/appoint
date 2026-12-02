@@ -189,9 +189,9 @@ export function buildSearchParamsFromConfig(config: PrefillAndIframeAttrsConfig)
   const searchParams = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value instanceof Array) {
-      value.forEach((val) => searchParams.append(key, val));
-    } else if (typeof value === "string") {
-      searchParams.set(key, value);
+      value.forEach((val) => searchParams.append(key, String(val)));
+    } else if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      searchParams.set(key, String(value));
     }
   }
   return searchParams;
@@ -216,7 +216,7 @@ export function buildConfigWithPrerenderRelatedFields({
 
   if (!backgroundSlotsFetch) {
     // When prerendering, we don't want to preload slots as they might be outdated anyway by the time they are used
-    // Also, when used with Headless Router attributes setup, we might endup fetching slots for a lot of people, which would be a waste and unnecessary load on Cal.diy resources
+    // Also, when used with Headless Router attributes setup, we might endup fetching slots for a lot of people, which would be a waste and unnecessary load on Appoint resources
     config["cal.skipSlotsFetch"] = "true";
   }
 

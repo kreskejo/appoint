@@ -223,3 +223,16 @@ describe("redactSensitiveData", () => {
     `);
   });
 });
+
+describe("redactSensitiveData OAuth snake_case fields", () => {
+  it("redacts access_token, refresh_token and id_token", () => {
+    const out = JSON.stringify(
+      redactSensitiveData({ access_token: "AT", refresh_token: "RT", id_token: "ID", keep: "visible" })
+    );
+    expect(out).not.toContain("AT");
+    expect(out).not.toContain("RT");
+    expect(out).not.toContain("ID");
+    expect(out).toContain("visible");
+    expect(out).toContain("[REDACTED]");
+  });
+});

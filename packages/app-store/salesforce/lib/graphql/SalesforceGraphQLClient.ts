@@ -8,7 +8,6 @@ import type { RRSkipFieldRule } from "../../zod";
 import { RRSkipFieldRuleActionEnum } from "../../zod";
 import { SalesforceRecordEnum } from "../enums";
 import getAllPossibleWebsiteValuesFromEmailDomain from "../utils/getAllPossibleWebsiteValuesFromEmailDomain";
-import getDominantAccountId from "../utils/getDominantAccountId";
 import { GetAccountRecordsForRRSkip } from "./documents/queries";
 
 export class SalesforceGraphQLClient {

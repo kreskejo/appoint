@@ -16,6 +16,7 @@ import type {
 import type { CredentialPayload } from "@calcom/types/Credential";
 
 import getAppKeysFromSlug from "../../_utils/getAppKeysFromSlug";
+import { assertZohoDomainSuffix } from "./serverLocation";
 import type { ZohoAuthCredentials, FreeBusy, ZohoCalendarListResp } from "../types/ZohoCalendar";
 import { appKeysSchema as zohoKeysSchema } from "../zod";
 
@@ -39,7 +40,8 @@ class ZohoCalendarService implements Calendar {
       try {
         const appKeys = await getAppKeysFromSlug("zohocalendar");
         const { client_id, client_secret } = zohoKeysSchema.parse(appKeys);
-        const server_location = zohoCredentials.server_location;
+        // Credentials stored before the callback had its allow-list may name any host suffix
+        const server_location = assertZohoDomainSuffix(zohoCredentials.server_location);
         const params = {
           client_id,
           grant_type: "refresh_token",
@@ -90,7 +92,7 @@ class ZohoCalendarService implements Calendar {
 
   private fetcher = async (endpoint: string, init?: RequestInit | undefined) => {
     const credentials = await this.auth.getToken();
-    return fetch(`https://calendar.zoho.${credentials.server_location}/api/v1${endpoint}`, {
+    return fetch(`https://calendar.zoho.${assertZohoDomainSuffix(credentials.server_location)}/api/v1${endpoint}`, {
       method: "GET",
       ...init,
       headers: {
@@ -103,7 +105,7 @@ class ZohoCalendarService implements Calendar {
 
   private getUserInfo = async () => {
     const credentials = await this.auth.getToken();
-    const response = await fetch(`https://accounts.zoho.${credentials.server_location}/oauth/user/info`, {
+    const response = await fetch(`https://accounts.zoho.${assertZohoDomainSuffix(credentials.server_location)}/oauth/user/info`, {
       method: "GET",
       headers: {
         Authorization: `Bearer ${credentials.access_token}`,

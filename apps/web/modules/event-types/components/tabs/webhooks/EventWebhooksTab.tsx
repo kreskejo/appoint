@@ -91,18 +91,15 @@ export const EventWebhooksTab = ({ eventType }: Pick<EventTypeSetupProps, "event
     });
   };
 
-  const NewWebhookButton = () => {
-    const { t } = useLocale();
-    return (
-      <Button
-        color="secondary"
-        data-testid="new_webhook"
-        StartIcon="plus"
-        onClick={() => setCreateModalOpen(true)}>
-        {t("new_webhook")}
-      </Button>
-    );
-  };
+  const renderNewWebhookButton = () => (
+    <Button
+      color="secondary"
+      data-testid="new_webhook"
+      StartIcon="plus"
+      onClick={() => setCreateModalOpen(true)}>
+      {t("new_webhook")}
+    </Button>
+  );
 
   const isManagedEventType = false;
   const isChildrenManagedEventType = false;
@@ -156,7 +153,7 @@ export const EventWebhooksTab = ({ eventType }: Pick<EventTypeSetupProps, "event
                         {t("locked_by_team_admin")}
                       </Button>
                     ) : (
-                      <NewWebhookButton />
+                      renderNewWebhookButton()
                     )}
                   </div>
 
@@ -205,7 +202,7 @@ export const EventWebhooksTab = ({ eventType }: Pick<EventTypeSetupProps, "event
                         {t("locked_by_team_admin")}
                       </Button>
                     ) : (
-                      <NewWebhookButton />
+                      renderNewWebhookButton()
                     )
                   }
                 />

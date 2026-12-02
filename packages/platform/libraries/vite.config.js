@@ -23,6 +23,11 @@ export default defineConfig({
     target: "node18",
     platform: "node",
   },
+  ssr: {
+    // These ship as ES modules only. The API's tests load this bundle through Jest, which cannot require an
+    // ES module, so they are compiled into the bundle instead of being left as imports.
+    noExternal: ["superjson", "copy-anything", "is-what", "uuid", "raw-body", "queue", "entities", "svix", "otplib", /^@otplib\//, "@scure/base", /^@noble\//],
+  },
   build: {
     target: "node18",
     platform: "node",
@@ -51,7 +56,9 @@ export default defineConfig({
       dynamicRequireRoot: "../../../apps/web",
       dynamicRequireTargets: ["next-i18next.config.js"],
       ignoreDynamicRequires: true,
-      include: ["../../prisma/client/**"],
+      // brand.js is CommonJS because next-i18next.config.js requires it; without this entry the
+      // build cannot see its named exports.
+      include: ["../../prisma/client/**", /packages\/i18n\/brand\.js$/],
     },
     rollupOptions: {
       external: [
@@ -72,16 +79,13 @@ export default defineConfig({
         "libphonenumber-js",
         "lodash",
         "short-uuid",
-        "uuid",
         "zod",
         "dayjs",
         "i18next",
         "next-i18next",
         "@sentry/nextjs",
         "@trpc/server",
-        "raw-body",
         "@getalby/lightning-tools",
-        "svix",
         "ical.js",
         "ics",
         "tsdav",
@@ -103,8 +107,6 @@ export default defineConfig({
         "qs-stringify",
         "stripe",
         "@tryvital/vital-node",
-        "queue",
-        "entities",
         "nodemailer",
         "react/jsx-runtime",
         "sanitize-html",
@@ -203,7 +205,17 @@ export default defineConfig({
       },
     },
   },
-  plugins: [react(), dts()],
+  plugins: [
+    react(),
+    dts({
+      entryRoot: __dirname,
+      // Public declarations refer to workspace packages by their import names.
+      aliasesExclude: [/^@calcom\//],
+      afterDiagnostic(diagnostics) {
+        if (diagnostics.length) throw new Error("Platform library declaration generation failed");
+      },
+    }),
+  ],
   resolve: {
     conditions: ["node", "import", "require", "default"],
     alias: {

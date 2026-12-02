@@ -10,4 +10,3 @@ export class WebhookOutputPipe implements PipeTransform {
   }
 }
 
-export type PipedOutputWebhookType = ReturnType<WebhookOutputPipe["transform"]>;

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { GroupBase, Props, InputProps, SingleValue, MultiValue } from "react-select";
 import ReactSelect, { components } from "react-select";
 
@@ -10,6 +10,9 @@ export type SelectProps<
   IsMulti extends boolean = false,
   Group extends GroupBase<Option> = GroupBase<Option>,
 > = Props<Option, IsMulti, Group>;
+
+// react-select takes components by reference. Defined once here, so it is not a new component on each render.
+const NoIndicator = (): null => null;
 
 export const InputComponent = <Option, IsMulti extends boolean, Group extends GroupBase<Option>>({
   inputClassName,
@@ -113,7 +116,7 @@ function Select<
       }}
       components={{
         ...components,
-        IndicatorSeparator: () => null,
+        IndicatorSeparator: NoIndicator,
         Input: InputComponent,
       }}
       className={classNames("border-0 text-sm", className)}

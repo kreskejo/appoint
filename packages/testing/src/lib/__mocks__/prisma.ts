@@ -1,3 +1,5 @@
+// Has to stay the first import: it lets prismock load with Prisma 7.
+import "./prismaRuntimeCompat";
 import { readFileSync } from "node:fs";
 import logger from "@calcom/lib/logger";
 import type { PrismaClient } from "@calcom/prisma";

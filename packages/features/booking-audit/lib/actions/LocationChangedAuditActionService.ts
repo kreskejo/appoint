@@ -84,4 +84,3 @@ export class LocationChangedAuditActionService implements IAuditActionService {
   }
 }
 
-export type LocationChangedAuditData = z.infer<typeof fieldsSchemaV1>;

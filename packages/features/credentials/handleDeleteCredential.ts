@@ -1,3 +1,4 @@
+import { ErrorWithCode } from "@calcom/lib/errors";
 import z from "zod";
 
 import { getCalendar } from "@calcom/app-store/_utils/getCalendar";
@@ -68,7 +69,7 @@ const handleDeleteCredential = async ({
   });
 
   if (!credential) {
-    throw new Error("Credential not found");
+    throw ErrorWithCode.Factory.NotFound("Credential not found");
   }
 
   const eventTypes = await prisma.eventType.findMany({
@@ -101,7 +102,7 @@ const handleDeleteCredential = async ({
 
   // TODO: Improve this uninstallation cleanup per event by keeping a relation of EventType to App which has the data.
   for (const eventType of eventTypes) {
-    // If it's a video, replace the location with Cal video
+    // If it's a video, replace the location with Appoint Video
     if (eventType.locations && isVideoOrConferencingApp(credential.app)) {
       // Find the user's event types
 
@@ -263,6 +264,7 @@ const handleDeleteCredential = async ({
                 select: {
                   recurringEvent: true,
                   title: true,
+                  description: true,
                   bookingFields: true,
                   seatsPerTimeSlot: true,
                   seatsShowAttendees: true,
@@ -342,7 +344,9 @@ const handleDeleteCredential = async ({
               {
                 type: booking?.eventType?.title as string,
                 title: booking.title,
-                description: booking.description,
+                // Booking.description holds the booker's notes: text, only `description` is rendered as HTML
+                description: booking.eventType?.description,
+                additionalNotes: booking.description,
                 customInputs: isPrismaObjOrUndefined(booking.customInputs),
                 ...getCalEventResponses({
                   bookingFields: booking.eventType?.bookingFields ?? null,

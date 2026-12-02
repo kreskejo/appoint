@@ -51,18 +51,21 @@ export class BookingLocationService_2024_08_13 {
       throw new NotFoundException(`Booking with uid=${bookingUid} not found`);
     }
 
-    if (existingBooking.eventTypeId && existingBooking.eventType) {
-      const eventType = await this.eventTypesRepository.getEventTypeByIdWithOwnerAndTeam(
-        existingBooking.eventTypeId
+    const eventType =
+      existingBooking.eventTypeId && existingBooking.eventType
+        ? await this.eventTypesRepository.getEventTypeByIdWithOwnerAndTeam(existingBooking.eventTypeId)
+        : null;
+
+    // Without an event type to check against (it was deleted), only the host of the booking may go on.
+    // Skipping the check here would let any caller write into the host's calendar entry.
+    const isAllowed = eventType
+      ? await this.eventTypeAccessService.userIsEventTypeAdminOrOwner(user, eventType)
+      : existingBooking.userId === user.id;
+
+    if (!isAllowed) {
+      throw new ForbiddenException(
+        "User is not authorized to update this booking location. User must be the event type owner, host, team admin or owner, or org admin or owner."
       );
-      if (eventType) {
-        const isAllowed = await this.eventTypeAccessService.userIsEventTypeAdminOrOwner(user, eventType);
-        if (!isAllowed) {
-          throw new ForbiddenException(
-            "User is not authorized to update this booking location. User must be the event type owner, host, team admin or owner, or org admin or owner."
-          );
-        }
-      }
     }
 
     const { location } = input;

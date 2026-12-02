@@ -4,6 +4,7 @@ import { WatchlistType } from "../types";
 import {
   domainMatchesWatchlistEntry,
   extractDomainFromEmail,
+  getEmailLookupVariants,
   getWildcardPatternsForDomain,
   normalizeDomain,
   normalizeEmail,
@@ -24,15 +25,17 @@ export class GlobalBlockingService implements IBlockingService {
     const normalizedEmail = normalizeEmail(email);
     const normalizedDomain = extractDomainFromEmail(normalizedEmail);
     const wildcardPatterns = getWildcardPatternsForDomain(normalizedDomain);
+    // user+tag@example.com is also blocked by an entry for user@example.com
+    const emailVariants = getEmailLookupVariants(normalizedEmail);
 
     // Query for exact domain match AND wildcard patterns
     const blockingEntries = await this.deps.globalRepo.findBlockingEntriesForEmailsAndDomains({
-      emails: [normalizedEmail],
+      emails: emailVariants,
       domains: [normalizedDomain, ...wildcardPatterns],
     });
 
     const emailEntry = blockingEntries.find(
-      (entry) => entry.type === WatchlistType.EMAIL && entry.value.toLowerCase() === normalizedEmail
+      (entry) => entry.type === WatchlistType.EMAIL && emailVariants.includes(entry.value.toLowerCase())
     );
 
     if (emailEntry) {
@@ -92,7 +95,7 @@ export class GlobalBlockingService implements IBlockingService {
 
     // Single DB query for all emails and domains/patterns
     const blockingEntries = await this.deps.globalRepo.findBlockingEntriesForEmailsAndDomains({
-      emails: normalizedEmails,
+      emails: Array.from(new Set(normalizedEmails.flatMap((email) => getEmailLookupVariants(email)))),
       domains: Array.from(allDomainsAndPatterns),
     });
 
@@ -111,7 +114,9 @@ export class GlobalBlockingService implements IBlockingService {
     // Map results for each email
     for (const email of normalizedEmails) {
       const domain = emailToDomain.get(email) || "";
-      const emailEntry = emailEntries.get(email);
+      const emailEntry = getEmailLookupVariants(email)
+        .map((variant) => emailEntries.get(variant))
+        .find((entry) => entry !== undefined);
 
       if (emailEntry) {
         result.set(email, {

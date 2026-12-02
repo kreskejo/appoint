@@ -26,6 +26,10 @@ function isAuthorizedAccountsServerUrl(accountsServer: string) {
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  const state = decodeOAuthState(req);
+  if (!state) {
+    return res.status(401).json({ message: "Invalid OAuth state" });
+  }
   const { code, "accounts-server": accountsServer } = req.query;
 
   if (code === undefined && typeof code !== "string") {
@@ -76,8 +80,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   zohoCrmTokenInfo.data.accountServer = accountsServer;
 
   await createOAuthAppCredential({ appId: appConfig.slug, type: appConfig.type }, zohoCrmTokenInfo.data, req);
-
-  const state = decodeOAuthState(req);
 
   res.redirect(
     getSafeRedirectUrl(state?.returnTo) ?? getInstalledAppPath({ variant: "other", slug: "zohocrm" })

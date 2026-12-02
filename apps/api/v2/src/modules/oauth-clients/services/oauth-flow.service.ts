@@ -1,7 +1,6 @@
 import { TokenExpiredException } from "@/modules/auth/guards/api-auth/token-expired.exception";
 import {
   KeysDto,
-  KeysResponseDto,
 } from "@/modules/oauth-clients/controllers/oauth-flow/responses/KeysResponse.dto";
 import { OAuthClientRepository } from "@/modules/oauth-clients/oauth-client.repository";
 import { RedisService } from "@/modules/redis/redis.service";
@@ -59,8 +58,13 @@ export class OAuthFlowService {
 
     if (!ownerIdFromDb) throw new Error("Invalid Access Token, not present in Redis or DB");
 
+    // Cache for at most an hour, and never past the token's own expiry.
+    const expiresAt = await this.tokensRepository.getAccessTokenExpiryDate(accessToken);
+    const secondsLeft = expiresAt ? Math.floor((expiresAt.getTime() - Date.now()) / 1000) : 0;
+    if (secondsLeft <= 0) throw new Error("Invalid Access Token, expired");
+
     // await in case of race conditions, but void it's return since cache writes shouldn't halt execution.
-    void (await this.redisService.redis.setex(cacheKey, 3600, ownerIdFromDb)); // expires in 1 hour
+    void (await this.redisService.redis.setex(cacheKey, Math.min(3600, secondsLeft), ownerIdFromDb));
 
     return ownerIdFromDb;
   }
@@ -138,13 +142,17 @@ export class OAuthFlowService {
   }
 
   async refreshToken(clientId: string, clientSecret: string, tokenSecret: string): Promise<KeysDto> {
+    if (typeof clientSecret !== "string" || !clientSecret) {
+      throw new BadRequestException("Invalid OAuthClient credentials.");
+    }
+
     const oauthClient = await this.oAuthClientRepository.getOAuthClientWithRefreshSecret(
       clientId,
       clientSecret,
       tokenSecret
     );
 
-    if (!oauthClient) {
+    if (!oauthClient || oauthClient.secret !== clientSecret) {
       throw new BadRequestException("Invalid OAuthClient credentials.");
     }
 

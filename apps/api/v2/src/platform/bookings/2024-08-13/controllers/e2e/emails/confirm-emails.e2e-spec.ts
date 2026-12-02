@@ -410,16 +410,51 @@ describe("Bookings Endpoints 2024-08-13 confirm emails", () => {
       });
 
       describe("rescheduling emails", () => {
+        it("should not treat an unauthenticated request as the organizer because it names the organizer's email", async () => {
+          const body: RescheduleBookingInput_2024_08_13 = {
+            start: new Date(Date.UTC(2030, 0, 8, 11, 0, 0)).toISOString(),
+            rescheduledBy: userEmailsEnabled,
+          };
+
+          // No Authorization header. Anyone who knows the booking uid and the organizer's address can
+          // send this, so it must go the attendee's way: pending again, waiting for the organizer.
+          return request(app.getHttpServer())
+            .post(`/v2/bookings/${emailsEnabledSetup.createdBookingUid}/reschedule`)
+            .send(body)
+            .set(CAL_API_VERSION_HEADER, VERSION_2024_08_13)
+            .expect(201)
+            .then(async (response) => {
+              const responseBody: RescheduleBookingOutput_2024_08_13 = response.body;
+              expect(responseBody.status).toEqual(SUCCESS_STATUS);
+              if (responseDataIsBooking(responseBody.data)) {
+                expect(responseBody.data.status).toEqual("pending");
+                expect(AttendeeRescheduledEmail.prototype.getHtml).not.toHaveBeenCalled();
+                expect(OrganizerRescheduledEmail.prototype.getHtml).not.toHaveBeenCalled();
+
+                expect(AttendeeRequestEmail.prototype.getHtmlRequestEmail).toHaveBeenCalled();
+                expect(OrganizerRequestEmail.prototype.getHtmlRequestEmail).toHaveBeenCalled();
+                emailsEnabledSetup.createdBookingUid = responseBody.data.uid;
+              } else {
+                throw new Error(
+                  "Invalid response data - expected booking but received array of possibly recurring bookings"
+                );
+              }
+            });
+        });
+
         it("should send confirmation emails when organizer reschedules a booking that requires confirmation", async () => {
           const body: RescheduleBookingInput_2024_08_13 = {
             start: new Date(Date.UTC(2030, 0, 8, 14, 30, 0)).toISOString(),
             rescheduledBy: userEmailsEnabled,
           };
 
+          // Naming the organizer in `rescheduledBy` is not enough to act as the organizer; the request
+          // has to be authenticated as the organizer.
           return request(app.getHttpServer())
             .post(`/v2/bookings/${emailsEnabledSetup.createdBookingUid}/reschedule`)
             .send(body)
             .set(CAL_API_VERSION_HEADER, VERSION_2024_08_13)
+            .set("Authorization", `Bearer ${emailsEnabledSetup.accessToken}`)
             .expect(201)
             .then(async (response) => {
               const responseBody: RescheduleBookingOutput_2024_08_13 = response.body;

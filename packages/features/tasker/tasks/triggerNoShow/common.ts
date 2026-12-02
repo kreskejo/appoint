@@ -79,7 +79,7 @@ export function sendWebhookPayload(
   }).catch((e) => {
     console.error(
       `Error executing webhook for event: ${triggerEvent}, URL: ${webhook.subscriberUrl}`,
-      webhook,
+      { webhookId: webhook.id },
       e
     );
     return undefined;
@@ -158,7 +158,25 @@ export const prepareNoShowTrigger= async (
     }
   | undefined
 > => {
-  const { bookingId, webhook } = ZSendNoShowWebhookPayloadSchema.parse(JSON.parse(payload));
+  const { bookingId, webhook: scheduledWebhook } = ZSendNoShowWebhookPayloadSchema.parse(JSON.parse(payload));
+
+  // The task carries a copy of the webhook from the time the booking was made. URL and secret are
+  // read again now, so that an edited webhook is not delivered to its former receiver.
+  const currentWebhook = await prisma.webhook.findUnique({
+    where: { id: scheduledWebhook.id },
+    select: { subscriberUrl: true, secret: true, payloadTemplate: true, appId: true, active: true },
+  });
+  if (!currentWebhook || !currentWebhook.active) {
+    log.debug("Webhook no longer exists or is inactive", safeStringify({ bookingId, webhookId: scheduledWebhook.id }));
+    return;
+  }
+  const webhook: TWebhook = {
+    ...scheduledWebhook,
+    subscriberUrl: currentWebhook.subscriberUrl,
+    secret: currentWebhook.secret,
+    payloadTemplate: currentWebhook.payloadTemplate,
+    appId: currentWebhook.appId,
+  };
 
   const booking = await getBooking(bookingId);
   let originalRescheduledBooking = null;

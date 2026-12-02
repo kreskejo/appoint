@@ -25,7 +25,12 @@ import { TimezoneSelect } from "@calcom/web/modules/timezone/components/Timezone
 import type { Slot } from "~/schedules/lib/types";
 import { useNonEmptyScheduleDays } from "@calcom/web/modules/schedules/hooks/useNonEmptyScheduleDays";
 import { useSlotsForDate } from "@calcom/web/modules/schedules/hooks/useSlotsForDate";
-import { APP_NAME, DEFAULT_LIGHT_BRAND_COLOR, DEFAULT_DARK_BRAND_COLOR } from "@calcom/lib/constants";
+import {
+  APP_NAME,
+  DEFAULT_LIGHT_BRAND_COLOR,
+  DEFAULT_DARK_BRAND_COLOR,
+  helpUrl,
+} from "@calcom/lib/constants";
 import { weekdayToWeekIndex } from "@calcom/lib/dayjs";
 import { useCompatSearchParams } from "@calcom/lib/hooks/useCompatSearchParams";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
@@ -205,6 +210,9 @@ const ChooseEmbedTypesDialogContent = ({
 }) => {
   const { t } = useLocale();
   const { gotoState } = useEmbedGoto(noQueryParamMode);
+  // The headless option only opens its guide, so it is offered only when help pages are configured.
+  const headlessHelpUrl = helpUrl("routing/headless-routing");
+  const offeredTypes = types.filter((embed) => embed.type !== "headless" || headlessHelpUrl);
   return (
     <DialogContent className="rounded-lg p-10" type="creation" size="lg">
       <div className="mb-2">
@@ -216,14 +224,14 @@ const ChooseEmbedTypesDialogContent = ({
         </div>
       </div>
       <div className="items-start stack-y-2 md:flex md:stack-y-0">
-        {types.map((embed, index) => (
+        {offeredTypes.map((embed, index) => (
           <button
             className="hover:bg-subtle bg-cal-muted	w-full self-stretch rounded-md border border-transparent p-6 text-left transition hover:rounded-md ltr:mr-4 ltr:last:mr-0 rtl:ml-4 rtl:last:ml-0 lg:w-1/3"
             key={index}
             data-testid={embed.type}
             onClick={() => {
-              if (embed.type === "headless") {
-                window.open("https://cal.com/help/routing/headless-routing", "_blank");
+              if (embed.type === "headless" && headlessHelpUrl) {
+                window.open(headlessHelpUrl, "_blank", "noopener,noreferrer");
               } else {
                 gotoState({
                   embedType: embed.type as EmbedType,
@@ -468,6 +476,9 @@ const EmailEmbed = ({
   );
 };
 
+// react-select takes components by reference. Defined once here, so it is not a new component on each render.
+const NoIndicator = (): null => null;
+
 const EmailEmbedPreview = ({
   eventType,
   emailContentRef,
@@ -480,7 +491,7 @@ const EmailEmbedPreview = ({
 }: {
   eventType: EventType;
   timezone?: string;
-  emailContentRef: RefObject<HTMLDivElement>;
+  emailContentRef: RefObject<HTMLDivElement | null>;
   username?: string;
   month?: string;
   selectedDateAndTime: { [key: string]: string[] };
@@ -686,7 +697,7 @@ const EmailEmbedPreview = ({
             }}>
             <span>{t("powered_by")}</span>{" "}
             <b style={{ color: "black" }}>
-              <span> Cal.diy</span>
+              <span> {APP_NAME}</span>
             </b>
           </div>
         </div>
@@ -765,7 +776,7 @@ const EmbedTypeCodeAndPreviewDialogContent = ({
           }),
     };
   });
-  const embedCodeRefs: Record<(typeof tabs)[0]["name"], RefObject<HTMLTextAreaElement>> = {};
+  const embedCodeRefs: Record<(typeof tabs)[0]["name"], RefObject<HTMLTextAreaElement | null>> = {};
   tabs
     .filter((tab) => tab.type === "code")
     .forEach((codeTab) => {
@@ -1161,7 +1172,7 @@ const EmbedTypeCodeAndPreviewDialogContent = ({
                             defaultValue={ThemeOptions[0]}
                             components={{
                               Control: ThemeSelectControl,
-                              IndicatorSeparator: () => null,
+                              IndicatorSeparator: NoIndicator,
                             }}
                             onChange={(option) => {
                               if (!option) {

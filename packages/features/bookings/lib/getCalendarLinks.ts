@@ -3,6 +3,7 @@ import { createEvent } from "ics";
 import { RRule } from "rrule";
 import type { z } from "zod";
 
+import { getLocationByType } from "@calcom/app-store/locations";
 import type { Dayjs } from "@calcom/dayjs";
 import dayjs from "@calcom/dayjs";
 import type { Prisma } from "@calcom/prisma/client";
@@ -25,12 +26,16 @@ const buildICalLink = ({
   title,
   description,
   location,
+  uid,
+  sequence,
 }: {
   startTime: Dayjs;
   endTime: Dayjs;
   title: string;
   description: string | null;
   location: string | null;
+  uid: string;
+  sequence?: number;
 }) => {
   const durationInMinutes = endTime.diff(startTime, "minutes");
 
@@ -42,6 +47,8 @@ const buildICalLink = ({
       startTime.toDate().getUTCHours(),
       startTime.toDate().getUTCMinutes(),
     ],
+    uid,
+    sequence,
     startInputType: "utc",
     title,
     duration: {
@@ -79,8 +86,9 @@ const buildGoogleCalendarLink = ({
 
   const location = bookingLocation ? encodeURIComponent(bookingLocation) : "";
   const description = encodeURIComponent(eventDescription ?? "");
+  const title = encodeURIComponent(eventName);
 
-  const googleCalendarLink = `https://calendar.google.com/calendar/r/eventedit?dates=${startTimeInUtcFormat}/${endTimeInUtcFormat}&text=${eventName}&details=${description}${
+  const googleCalendarLink = `https://calendar.google.com/calendar/r/eventedit?dates=${startTimeInUtcFormat}/${endTimeInUtcFormat}&text=${title}&details=${description}${
     location ? `&location=${location}` : ""
   }${recurrence ? `&recur=${recurrence}` : ""}`;
 
@@ -105,8 +113,8 @@ const buildMicrosoftOfficeLink = ({
   const location = bookingLocation ? encodeURIComponent(bookingLocation) : "";
   const description = encodeURIComponent(eventDescription ?? "");
 
-  // TODO: Why do we need to encode URI this href but not the google calendar link?
-  const microsoftOfficeLink = `https://outlook.office.com/calendar/0/deeplink/compose?body=${description}&enddt=${endTimeInUtcFormat}&path=%2Fcalendar%2Faction%2Fcompose&rru=addevent&startdt=${startTimeInUtcFormat}&subject=${eventName}${
+  const subject = encodeURIComponent(eventName);
+  const microsoftOfficeLink = `https://outlook.office.com/calendar/0/deeplink/compose?body=${description}&enddt=${endTimeInUtcFormat}&path=%2Fcalendar%2Faction%2Fcompose&rru=addevent&startdt=${startTimeInUtcFormat}&subject=${subject}${
     location ? `&location=${location}` : ""
   }`;
   return microsoftOfficeLink;
@@ -128,10 +136,11 @@ const buildMicrosoftOutlookLink = ({
   const startTimeInUtcFormat = startTime.utc().format();
   const endTimeInUtcFormat = endTime.utc().format();
   const location = bookingLocation ? encodeURIComponent(bookingLocation) : "";
-  const microsoftOutlookLink =
-    encodeURI(
-      `https://outlook.live.com/calendar/0/deeplink/compose?body=${eventDescription}&enddt=${endTimeInUtcFormat}&path=%2Fcalendar%2Faction%2Fcompose&rru=addevent&startdt=${startTimeInUtcFormat}&subject=${eventName}`
-    ) + (location ? `&location=${location}` : "");
+  const description = encodeURIComponent(eventDescription ?? "");
+  const subject = encodeURIComponent(eventName);
+  const microsoftOutlookLink = `https://outlook.live.com/calendar/0/deeplink/compose?body=${description}&enddt=${endTimeInUtcFormat}&path=%2Fcalendar%2Faction%2Fcompose&rru=addevent&startdt=${startTimeInUtcFormat}&subject=${subject}${
+    location ? `&location=${location}` : ""
+  }`;
   return microsoftOutlookLink;
 };
 
@@ -141,6 +150,9 @@ export const getCalendarLinks = ({
   t,
 }: {
   booking: {
+    uid: string;
+    iCalUID?: string | null;
+    iCalSequence?: number | null;
     startTime: Date;
     endTime: Date;
     location: string | null;
@@ -166,6 +178,10 @@ export const getCalendarLinks = ({
 }) => {
   let evtName = eventType.eventName;
   const videoCallUrl = bookingMetadataSchema.parse(booking?.metadata || {})?.videoCallUrl ?? null;
+
+  const locationIsPlaceholder =
+    booking.location?.startsWith("integrations:") || getLocationByType(booking.location);
+  const bookingLocation = videoCallUrl || (locationIsPlaceholder ? null : booking.location);
 
   if (eventType.isDynamic && booking.responses.title) {
     evtName = booking.responses.title as string;
@@ -195,7 +211,7 @@ export const getCalendarLinks = ({
     endTime,
     eventName,
     eventDescription,
-    bookingLocation: videoCallUrl ?? null,
+    bookingLocation,
     recurringEvent,
   });
 
@@ -204,7 +220,7 @@ export const getCalendarLinks = ({
     endTime,
     eventName,
     eventDescription,
-    bookingLocation: videoCallUrl,
+    bookingLocation,
   });
 
   const microsoftOutlookLink = buildMicrosoftOutlookLink({
@@ -212,7 +228,7 @@ export const getCalendarLinks = ({
     endTime,
     eventName,
     eventDescription,
-    bookingLocation: videoCallUrl,
+    bookingLocation,
   });
 
   // Generate ICS file link
@@ -223,7 +239,9 @@ export const getCalendarLinks = ({
       endTime,
       title: eventName,
       description: eventDescription ?? null,
-      location: videoCallUrl ?? null,
+      location: bookingLocation,
+      uid: booking.iCalUID || booking.uid,
+      sequence: booking.iCalSequence ?? undefined,
     });
   } catch (error) {
     console.error("Error generating ICS file", error);

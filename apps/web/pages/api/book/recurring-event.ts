@@ -1,6 +1,7 @@
 import process from "node:process";
 import { getServerSession } from "@calcom/features/auth/lib/getServerSession";
 import { getRecurringBookingService } from "@calcom/features/bookings/di/RecurringBookingService.container";
+import { stripInternalBookingFields } from "@calcom/features/bookings/lib/handleNewBooking/stripInternalBookingFields";
 import type { BookingResponse } from "@calcom/features/bookings/types";
 import { checkRateLimitAndThrowError } from "@calcom/lib/checkRateLimitAndThrowError";
 import getIP from "@calcom/lib/getIP";
@@ -45,7 +46,7 @@ async function handler(req: NextApiRequest & RequestMeta) {
 
   const recurringBookingService = getRecurringBookingService();
   const createdBookings: BookingResponse[] = await recurringBookingService.createBooking({
-    bookingData: req.body,
+    bookingData: Array.isArray(req.body) ? req.body.map(stripInternalBookingFields) : req.body,
     bookingMeta: {
       userId: session?.user?.id || -1,
       platformClientId: req.platformClientId,

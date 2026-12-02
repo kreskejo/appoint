@@ -1,4 +1,4 @@
-import { serialize } from "cookie";
+import { stringifySetCookie } from "cookie";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { v4 as uuid } from "uuid";
 
@@ -11,7 +11,10 @@ import { BookingStatus } from "@calcom/prisma/enums";
 
 import { TRPCError } from "@trpc/server";
 
+import { getAllowedDuration } from "./limits";
 import type { TReserveSlotInputSchema } from "./reserveSlot.schema";
+
+const MAX_RESERVATION_DAYS_AHEAD = 5 * 366;
 
 interface ReserveSlotOptions {
   ctx: {
@@ -21,6 +24,40 @@ interface ReserveSlotOptions {
   };
   input: TReserveSlotInputSchema;
 }
+export function assertIsSingleSlotOfEventType({
+  slotUtcStartDate,
+  slotUtcEndDate,
+  eventLength,
+  multipleDuration,
+}: {
+  slotUtcStartDate: string;
+  slotUtcEndDate: string;
+  eventLength: number;
+  multipleDuration?: number[] | null;
+}) {
+  const start = new Date(slotUtcStartDate).getTime();
+  const end = new Date(slotUtcEndDate).getTime();
+  const invalid = (message: string) => new TRPCError({ code: "BAD_REQUEST", message });
+
+  if (Number.isNaN(start) || Number.isNaN(end) || end <= start) {
+    throw invalid("slotUtcStartDate and slotUtcEndDate must be valid dates, the end after the start");
+  }
+  const durationInMinutes = (end - start) / 60000;
+  const allowedDuration = getAllowedDuration({
+    requestedDuration: durationInMinutes,
+    eventLength,
+    multipleDuration,
+  });
+  if (allowedDuration === undefined) {
+    throw invalid("The reserved slot must have a length the event type offers");
+  }
+  // A slot that is over cannot be booked; one further away than this cannot be shown by any booking page.
+  const now = Date.now();
+  if (end < now || start > now + MAX_RESERVATION_DAYS_AHEAD * 24 * 60 * 60 * 1000) {
+    throw invalid("The reserved slot is outside the bookable time");
+  }
+}
+
 export const reserveSlotHandler = async ({ ctx, input }: ReserveSlotOptions) => {
   const { prisma, req, res } = ctx;
   const uid = req?.cookies?.uid || uuid();
@@ -29,7 +66,7 @@ export const reserveSlotHandler = async ({ ctx, input }: ReserveSlotOptions) => 
   const releaseAt = dayjs.utc().add(parseInt(MINUTES_TO_BOOK), "minutes").format();
   const eventType = await prisma.eventType.findUnique({
     where: { id: eventTypeId },
-    select: { users: { select: { id: true } }, seatsPerTimeSlot: true },
+    select: { users: { select: { id: true } }, seatsPerTimeSlot: true, length: true, metadata: true },
   });
 
   if (!eventType) {
@@ -38,6 +75,15 @@ export const reserveSlotHandler = async ({ ctx, input }: ReserveSlotOptions) => 
       code: "NOT_FOUND",
     });
   }
+
+  // A reservation is busy time for every host of the event type on all of their event types. It therefore has
+  // to be one concrete slot of this event type - not an arbitrary range that hides a host's whole calendar.
+  assertIsSingleSlotOfEventType({
+    slotUtcStartDate,
+    slotUtcEndDate,
+    eventLength: eventType.length,
+    multipleDuration: (eventType.metadata as { multipleDuration?: number[] } | null)?.multipleDuration,
+  });
 
   let shouldReserveSlot = true;
 
@@ -114,7 +160,9 @@ export const reserveSlotHandler = async ({ ctx, input }: ReserveSlotOptions) => 
   const useSecureCookies = WEBAPP_URL.startsWith("https://");
   res?.setHeader(
     "Set-Cookie",
-    serialize("uid", uid, {
+    stringifySetCookie({
+      name: "uid",
+      value: uid,
       path: "/",
       sameSite: useSecureCookies ? "none" : "lax",
       secure: useSecureCookies,

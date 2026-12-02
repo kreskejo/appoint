@@ -117,18 +117,6 @@ export function shouldDisplayFeatureAt(
 }
 
 /**
- * Whether there are opt-in features available for the user scope in settings.
- * Only counts features that should be displayed in settings (displayLocations includes 'settings' or is omitted).
- */
-export const HAS_USER_OPT_IN_FEATURES: boolean = getOptInFeaturesForScope("user", "settings").length > 0;
-
-/**
- * Whether there are opt-in features available for the team scope in settings.
- * Only counts features that should be displayed in settings (displayLocations includes 'settings' or is omitted).
- */
-export const HAS_TEAM_OPT_IN_FEATURES: boolean = getOptInFeaturesForScope("team", "settings").length > 0;
-
-/**
  * Whether there are opt-in features available for the org scope in settings.
  * Only counts features that should be displayed in settings (displayLocations includes 'settings' or is omitted).
  */

@@ -1,3 +1,5 @@
+// @vitest-environment node
+import process from "node:process";
 import { IdentityProvider, UserPermissionRole } from "@calcom/prisma/enums";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorCode } from "./ErrorCode";
@@ -38,6 +40,7 @@ vi.mock("@calcom/lib/checkRateLimitAndThrowError", () => ({
 
 vi.mock("@calcom/lib/server/PiiHasher", () => ({
   hashEmail: vi.fn((email: string) => `hashed_${email}`),
+  piiHasher: { hash: (value: string) => `hashed_${value}` },
 }));
 
 vi.mock("@calcom/lib/totp", () => ({
@@ -181,10 +184,6 @@ vi.mock("next-auth/jwt", () => ({
 
 vi.mock("./signJwt", () => ({
   default: vi.fn().mockResolvedValue("mock-jwt"),
-}));
-
-vi.mock("./dub", () => ({
-  dub: { track: { lead: vi.fn() } },
 }));
 
 vi.mock("../signup/utils/getOrgUsernameFromEmail", () => ({
@@ -453,6 +452,163 @@ describe("CredentialsProvider authorize", () => {
       }
     });
   });
+
+  describe("2FA step after an identity provider login", () => {
+    const originalKey = process.env.CALENDSO_ENCRYPTION_KEY;
+
+    const signIdentityProviderLoginToken = async (email: string): Promise<string> => {
+      const { default: signJwt } = await vi.importActual<typeof import("./signJwt")>("./signJwt");
+      return signJwt({ email });
+    };
+
+    const createSsoUserWith2FA = (
+      overrides: Record<string, unknown> = {}
+    ): ReturnType<typeof createMockUser> =>
+      createMockUser({
+        identityProvider: IdentityProvider.SAML,
+        password: null,
+        twoFactorEnabled: true,
+        twoFactorSecret: "encrypted_secret",
+        ...overrides,
+      });
+
+    beforeEach(async () => {
+      process.env.CALENDSO_ENCRYPTION_KEY = "a".repeat(32);
+      const { symmetricDecrypt } = await import("@calcom/lib/crypto");
+      vi.mocked(symmetricDecrypt).mockReturnValue("a".repeat(32));
+      const { totpAuthenticatorCheck } = await import("@calcom/lib/totp");
+      vi.mocked(totpAuthenticatorCheck).mockReturnValue(true);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      process.env.CALENDSO_ENCRYPTION_KEY = originalKey;
+    });
+
+    it("logs in an SSO user without a password when the token and TOTP code are valid", async () => {
+      mockFindByEmailAndIncludeProfilesAndPassword.mockResolvedValue(createSsoUserWith2FA());
+
+      const result = await authorizeCredentials({
+        email: "test@example.com",
+        password: "",
+        totpCode: "123456",
+        backupCode: "",
+        totpToken: await signIdentityProviderLoginToken("test@example.com"),
+      });
+
+      expect(result?.email).toBe("test@example.com");
+      expect(verifyPassword).not.toHaveBeenCalled();
+    });
+
+    it("does not ask for the password of a user who also has one", async () => {
+      mockFindByEmailAndIncludeProfilesAndPassword.mockResolvedValue(
+        createSsoUserWith2FA({ password: { hash: "$2a$10$hashedpassword" } })
+      );
+
+      const result = await authorizeCredentials({
+        email: "test@example.com",
+        password: "",
+        totpCode: "123456",
+        backupCode: "",
+        totpToken: await signIdentityProviderLoginToken("test@example.com"),
+      });
+
+      expect(result?.email).toBe("test@example.com");
+      expect(verifyPassword).not.toHaveBeenCalled();
+    });
+
+    it("still requires the TOTP code", async () => {
+      mockFindByEmailAndIncludeProfilesAndPassword.mockResolvedValue(createSsoUserWith2FA());
+
+      await expect(
+        authorizeCredentials({
+          email: "test@example.com",
+          password: "",
+          totpCode: "",
+          backupCode: "",
+          totpToken: await signIdentityProviderLoginToken("test@example.com"),
+        })
+      ).rejects.toThrow(ErrorCode.SecondFactorRequired);
+    });
+
+    it("rejects an incorrect TOTP code", async () => {
+      const { totpAuthenticatorCheck } = await import("@calcom/lib/totp");
+      vi.mocked(totpAuthenticatorCheck).mockReturnValue(false);
+      mockFindByEmailAndIncludeProfilesAndPassword.mockResolvedValue(createSsoUserWith2FA());
+
+      await expect(
+        authorizeCredentials({
+          email: "test@example.com",
+          password: "",
+          totpCode: "000000",
+          backupCode: "",
+          totpToken: await signIdentityProviderLoginToken("test@example.com"),
+        })
+      ).rejects.toThrow(ErrorCode.IncorrectTwoFactorCode);
+    });
+
+    it("rejects a token issued for a different email", async () => {
+      mockFindByEmailAndIncludeProfilesAndPassword.mockResolvedValue(createSsoUserWith2FA());
+
+      await expect(
+        authorizeCredentials({
+          email: "test@example.com",
+          password: "",
+          totpCode: "123456",
+          backupCode: "",
+          totpToken: await signIdentityProviderLoginToken("someone-else@example.com"),
+        })
+      ).rejects.toThrow(ErrorCode.IncorrectEmailPassword);
+    });
+
+    it("rejects a tampered token", async () => {
+      mockFindByEmailAndIncludeProfilesAndPassword.mockResolvedValue(createSsoUserWith2FA());
+      const token = await signIdentityProviderLoginToken("test@example.com");
+
+      await expect(
+        authorizeCredentials({
+          email: "test@example.com",
+          password: "",
+          totpCode: "123456",
+          backupCode: "",
+          totpToken: `${token.slice(0, -2)}xx`,
+        })
+      ).rejects.toThrow(ErrorCode.IncorrectEmailPassword);
+    });
+
+    it("rejects an expired token", async () => {
+      mockFindByEmailAndIncludeProfilesAndPassword.mockResolvedValue(createSsoUserWith2FA());
+      const token = await signIdentityProviderLoginToken("test@example.com");
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.now() + 3 * 60 * 1000);
+
+      await expect(
+        authorizeCredentials({
+          email: "test@example.com",
+          password: "",
+          totpCode: "123456",
+          backupCode: "",
+          totpToken: token,
+        })
+      ).rejects.toThrow(ErrorCode.IncorrectEmailPassword);
+    });
+
+    it("rejects a token for a user who does not have 2FA enabled", async () => {
+      mockFindByEmailAndIncludeProfilesAndPassword.mockResolvedValue(
+        createSsoUserWith2FA({ twoFactorEnabled: false })
+      );
+
+      await expect(
+        authorizeCredentials({
+          email: "test@example.com",
+          password: "",
+          totpCode: "123456",
+          backupCode: "",
+          totpToken: await signIdentityProviderLoginToken("test@example.com"),
+        })
+      ).rejects.toThrow(ErrorCode.IncorrectEmailPassword);
+    });
+  });
 });
 
 describe("Azure AD signIn callback", () => {
@@ -503,7 +659,7 @@ describe("Azure AD signIn callback", () => {
 
     const authModule = await import("./next-auth-options");
     getOptions = authModule.getOptions;
-    const options = getOptions({ getDubId: () => undefined, getTrackingData: () => ({}) as any });
+    const options = getOptions({ getTrackingData: () => ({}) as any });
     signInCallback = options.callbacks!.signIn! as any;
   });
 
@@ -913,7 +1069,7 @@ describe("Azure AD JWT callback", () => {
 
     const authModule = await import("./next-auth-options");
     getOptions = authModule.getOptions;
-    const options = getOptions({ getDubId: () => undefined, getTrackingData: () => ({}) as any });
+    const options = getOptions({ getTrackingData: () => ({}) as any });
     jwtCallback = options.callbacks!.jwt! as any;
   });
 
@@ -1285,5 +1441,51 @@ describe("Azure AD JWT callback", () => {
         })
       );
     });
+  });
+});
+
+describe("jwt callback on a client-triggered session update", () => {
+  const callJwt = async (session: Record<string, unknown>) => {
+    const { default: prisma } = await import("@calcom/prisma");
+    const prismaMock = prisma as unknown as {
+      user: { findUnique: ReturnType<typeof vi.fn> };
+      profile: { findFirst: ReturnType<typeof vi.fn> };
+    };
+    prismaMock.user.findUnique = vi.fn().mockResolvedValue({ email: "me@example.com" });
+    prismaMock.profile = { findFirst: vi.fn().mockResolvedValue(null) };
+
+    const { getOptions } = await import("./next-auth-options");
+    const options = getOptions({ getTrackingData: () => ({}) as never });
+    const jwt = options.callbacks?.jwt;
+    if (!jwt) throw new Error("jwt callback missing");
+
+    return jwt({
+      token: {
+        sub: "5",
+        email: "me@example.com",
+        name: "Me",
+        username: "me",
+        profileId: null,
+        upId: "usr-5",
+      },
+      trigger: "update",
+      session,
+    } as never);
+  };
+
+  it("does not let the client put another address into the token", async () => {
+    const token = await callJwt({ email: "victim@example.com" });
+    expect(token.email).toBe("me@example.com");
+  });
+
+  it("does not let the client claim a profile that is not theirs", async () => {
+    const token = await callJwt({ profileId: 999 });
+    expect(token.profileId).toBeNull();
+  });
+
+  it("still takes display values from the update", async () => {
+    const token = await callJwt({ name: "New Name", locale: "de" });
+    expect(token.name).toBe("New Name");
+    expect(token.locale).toBe("de");
   });
 });

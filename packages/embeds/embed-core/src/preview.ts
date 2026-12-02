@@ -1,3 +1,32 @@
+// These two helpers are copies of the ones in ./lib/origin. preview.ts and embed.ts are built in one Vite
+// run; a module both of them import becomes a shared chunk and puts an `import` statement into embed.js,
+// which customer pages load as a classic script. Keep preview.ts free of imports shared with embed.ts.
+function getHttpOrigin(urlString: unknown): string | null {
+  if (typeof urlString !== "string" || !urlString) {
+    return null;
+  }
+  try {
+    const url = new URL(urlString);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return null;
+    }
+    if (url.username || url.password) {
+      return null;
+    }
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+function isSameOriginAsAny(urlString: unknown, allowedUrls: readonly unknown[]): boolean {
+  const origin = getHttpOrigin(urlString);
+  if (!origin) {
+    return false;
+  }
+  return allowedUrls.some((allowedUrl) => getHttpOrigin(allowedUrl) === origin);
+}
+
 // We can't import @calcom/lib/constants here yet as this file is compiled using Vite
 const WEBAPP_URL = process.env.EMBED_PUBLIC_WEBAPP_URL || "";
 if (!WEBAPP_URL) {
@@ -5,44 +34,24 @@ if (!WEBAPP_URL) {
 }
 const EMBED_LIB_URL = process.env.EMBED_PUBLIC_EMBED_LIB_URL || WEBAPP_URL;
 const IS_E2E = process.env.NEXT_PUBLIC_IS_E2E === "1";
+const WEBAPP_ORIGIN = getHttpOrigin(WEBAPP_URL);
+if (!WEBAPP_ORIGIN) {
+  throw new Error("WEBAPP_URL is not an http(s) URL");
+}
 
 // Because it is only used in Embed Snippet Generator preview that is accessible through dashboard only which has URL WEBAPP_URL, we are good with this strict restriction
-if (!IS_E2E && (window.self === window.top || !document.referrer.startsWith(WEBAPP_URL))) {
+// The referrer is compared by origin: a prefix check would also accept `https://<webapp-host>.attacker.tld/`
+if (!IS_E2E && (window.self === window.top || getHttpOrigin(document.referrer) !== WEBAPP_ORIGIN)) {
   throw new Error(`This page can only be accessed within an iframe from ${WEBAPP_URL}`);
 }
 
-// It is a copy of isSafeUrlToLoadResourceFrom in packages/lib/getSafeRedirectUrl. Keep it in sync
+// It mirrors isSafeUrlToLoadResourceFrom in packages/lib/getSafeRedirectUrl. Keep it in sync
 // We can't import that here has it is loaded in a separate Vanilla JS page
+// The URL ends up as the `src` of a <script> (embedLibUrl) or as the origin of the iframe (bookerUrl), both
+// inside the app's own origin. So only the exact origins this instance is configured with are accepted. A
+// local development setup passes because its WEBAPP_URL/EMBED_LIB_URL are the localhost origins themselves.
 function isSafeUrlToLoadResourceFrom(urlString: string) {
-  try {
-    const url = new URL(urlString);
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      return false;
-    }
-
-    // Allow localhost for development
-    if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
-      return true;
-    }
-
-    const webappUrl = new URL(WEBAPP_URL);
-    const embedLibUrl = new URL(EMBED_LIB_URL);
-
-    const urlTldPlus1 = getTldPlus1(url.hostname);
-    const webappTldPlus1 = getTldPlus1(webappUrl.hostname);
-    const embedLibTldPlus1 = getTldPlus1(embedLibUrl.hostname);
-
-    // URLs must share the same TLD+1
-    return [webappTldPlus1, embedLibTldPlus1].includes(urlTldPlus1);
-  } catch {
-    return false;
-  }
-
-  function getTldPlus1(hostname: string) {
-    // Note: It doesn't support multipart tlds like .co.uk and thus makes only one part tld's safe like .com(and thus cal.com)
-    // If we want to use it elsewhere as well(apart from embed/preview.ts) we must consider Public Suffix List
-    return hostname.split(".").slice(-2).join(".");
-  }
+  return isSameOriginAsAny(urlString, [WEBAPP_URL, EMBED_LIB_URL]);
 }
 
 const searchParams = new URL(document.URL).searchParams;
@@ -135,8 +144,14 @@ if (embedType === "inline") {
 }
 
 previewWindow.addEventListener("message", (e) => {
+  // Instructions are executed with the privileges of this page (the app's origin). Only the snippet
+  // generator that frames this page may send them; any other window (opener, sibling frame, a foreign
+  // page framing us) is ignored. This check is independent of the E2E switch above.
+  if (e.source !== window.parent || e.origin !== WEBAPP_ORIGIN) {
+    return;
+  }
   const data = e.data;
-  if (data.mode !== "cal:preview") {
+  if (!data || data.mode !== "cal:preview") {
     return;
   }
 

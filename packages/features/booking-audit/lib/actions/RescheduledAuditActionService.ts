@@ -169,8 +169,6 @@ export class RescheduledAuditActionService implements IAuditActionService {
   }
 }
 
-export type RescheduledAuditData = z.infer<typeof fieldsSchemaV1>;
-
 export type RescheduledAuditDisplayData = {
   previousStartTime: string | null;
   newStartTime: string | null;

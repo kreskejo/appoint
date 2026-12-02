@@ -5,6 +5,7 @@ import type z from "zod";
 import { handlePaymentSuccess } from "@calcom/app-store/_utils/payments/handlePaymentSuccess";
 import { distributedTracing } from "@calcom/lib/tracing/factory";
 import { IS_PRODUCTION } from "@calcom/lib/constants";
+import { timingSafeEqualStrings } from "@calcom/lib/crypto";
 import { HttpError as HttpCode } from "@calcom/lib/http-error";
 import { getServerErrorFromUnknown } from "@calcom/lib/server/getServerErrorFromUnknown";
 import prisma from "@calcom/prisma";
@@ -54,9 +55,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const excluded = { ...obj } as Partial<WebhookReturn>;
     delete excluded.hmac;
 
+    // The body is form or JSON data: a JSON object here would be read as a query operator
+    if (typeof obj?.payment_request_id !== "string" || typeof obj?.hmac !== "string") {
+      throw new HttpCode({ statusCode: 400, message: "Bad Request" });
+    }
+
     const payment = await prisma.payment.findFirst({
       where: {
         externalId: obj.payment_request_id,
+        appId: appConfig.slug,
       },
       select: {
         id: true,
@@ -77,6 +84,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (!payment) {
       throw new HttpCode({ statusCode: 204, message: "Payment not found" });
+    }
+
+    // Without an owner the filter below would match the HitPay credential of any user
+    if (!payment.booking?.eventType?.teamId && !payment.booking?.userId) {
+      throw new HttpCode({ statusCode: 204, message: "Credentials not found" });
     }
 
     const credential = await prisma.credential.findFirst({
@@ -103,8 +115,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const { saltKey } = keyObj;
+    // With an empty salt the signature could be computed by anyone
+    if (!saltKey) {
+      throw new HttpCode({ statusCode: 204, message: "Credentials not found" });
+    }
     const signed = generateSignatureArray(saltKey, excluded as ExcludedWebhookReturn);
-    if (signed !== obj.hmac) {
+    if (!timingSafeEqualStrings(signed, obj.hmac)) {
       throw new HttpCode({ statusCode: 400, message: "Bad Request" });
     }
 

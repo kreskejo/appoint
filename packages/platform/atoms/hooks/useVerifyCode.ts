@@ -9,7 +9,8 @@ import http from "../lib/http";
 export type UseVerifyCodeReturnType = ReturnType<typeof useVerifyCode>;
 
 type UseVerifyCodeProps = {
-  onSuccess: (isVerified: boolean) => void;
+  // The second argument is what was verified, so a follow-up request can present the same code.
+  onSuccess: (isVerified: boolean, verified?: VerifyEmailInput) => void;
 };
 
 interface VerifyEmailInput {
@@ -45,10 +46,10 @@ export const useVerifyCode = ({ onSuccess }: UseVerifyCodeProps) => {
           throw new Error(res.data.error?.message || "Invalid verification code");
         });
     },
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       setIsPending(false);
       setHasVerified(data.data.verified);
-      onSuccess(data.data.verified);
+      onSuccess(data.data.verified, variables);
     },
     onError: (err) => {
       setIsPending(false);
@@ -76,10 +77,10 @@ export const useVerifyCode = ({ onSuccess }: UseVerifyCodeProps) => {
           throw new Error(res.data.error?.message || "Invalid verification code");
         });
     },
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       setIsPending(false);
       setHasVerified(data.data.verified);
-      onSuccess(data.data.verified);
+      onSuccess(data.data.verified, variables);
     },
     onError: (err) => {
       setIsPending(false);

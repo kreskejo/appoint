@@ -1,7 +1,9 @@
+import { safeFetch } from "@calcom/lib/ssrfSafeFetch";
+import { assertWebhookTargetAllowed } from "./assertWebhookTargetAllowed";
 import dayjs from "@calcom/dayjs";
 import logger from "@calcom/lib/logger";
 import type { PrismaClient } from "@calcom/prisma";
-
+import { WEBHOOK_REQUEST_TIMEOUT_MS } from "./constants";
 import { DEFAULT_WEBHOOK_VERSION } from "./interface/IWebhookRepository";
 import { createWebhookSignature, jsonParse } from "./sendPayload";
 
@@ -29,6 +31,7 @@ export async function handleWebhookScheduledTriggers(prisma: PrismaClient) {
         select: {
           secret: true,
           version: true,
+          subscriberUrl: true,
         },
       },
     },
@@ -47,7 +50,7 @@ export async function handleWebhookScheduledTriggers(prisma: PrismaClient) {
       try {
         webhook = await prisma.webhook.findUniqueOrThrow({
           where: { id: subscriberId, appId: appId !== "null" ? appId : null },
-          select: { secret: true, version: true },
+          select: { secret: true, version: true, subscriberUrl: true },
         });
       } catch {
         logger.error(`Error finding webhook for subscriberId: ${subscriberId}, appId: ${appId}`);
@@ -63,16 +66,26 @@ export async function handleWebhookScheduledTriggers(prisma: PrismaClient) {
     if (webhook) {
       headers["X-Cal-Signature-256"] = createWebhookSignature({ secret: webhook.secret, body: job.payload });
     }
+    // The job row keeps the URL the webhook had when the booking was made. The webhook may have been
+    // pointed elsewhere since, so the current URL wins; the secret is the current one as well.
+    const subscriberUrl = webhook?.subscriberUrl ?? job.subscriberUrl;
     fetchPromises.push(
-      fetch(job.subscriberUrl, {
-        method: "POST",
-        body: job.payload,
-        headers,
-        // Avoid following redirect
-        redirect: "manual",
-      }).catch((error) => {
-        console.error(`Webhook trigger for subscriber url ${job.subscriberUrl} failed with error: ${error}`);
-      })
+      assertWebhookTargetAllowed(subscriberUrl)
+        .then(() =>
+          safeFetch(subscriberUrl, {
+            method: "POST",
+            body: job.payload,
+            headers,
+            // Avoid following redirect
+            redirect: "manual",
+            signal: AbortSignal.timeout(WEBHOOK_REQUEST_TIMEOUT_MS),
+          })
+        )
+        .catch((error) => {
+          console.error(
+            `Webhook trigger for subscriber url ${subscriberUrl} failed with error: ${error}`
+          );
+        })
     );
 
     // clean finished job
@@ -83,5 +96,5 @@ export async function handleWebhookScheduledTriggers(prisma: PrismaClient) {
     });
   }
 
-  Promise.allSettled(fetchPromises);
+  await Promise.allSettled(fetchPromises);
 }

@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+import { endOtherUserSessions } from "@calcom/features/auth/lib/endOtherUserSessions";
 import { ErrorCode } from "@calcom/features/auth/lib/ErrorCode";
 import { getServerSession } from "@calcom/features/auth/lib/getServerSession";
 import { checkRateLimitAndThrowError } from "@calcom/lib/checkRateLimitAndThrowError";
@@ -15,7 +16,8 @@ import { buildLegacyRequest } from "@lib/buildLegacyCtx";
 
 async function postHandler(req: NextRequest) {
   const body = await parseRequestData(req);
-  const session = await getServerSession({ req: buildLegacyRequest(await headers(), await cookies()) });
+  const legacyReq = buildLegacyRequest(await headers(), await cookies());
+  const session = await getServerSession({ req: legacyReq });
 
   if (!session) {
     return NextResponse.json({ message: "Not authenticated" }, { status: 401 });
@@ -72,7 +74,15 @@ async function postHandler(req: NextRequest) {
     },
   });
 
-  return NextResponse.json({ message: "Two-factor enabled" });
+  // A session opened with the password alone must not outlive the second factor: every other session of
+  // the account ends here, this one continues with a new cookie.
+  const renewedSession = await endOtherUserSessions({ userId: session.user.id, req: legacyReq });
+
+  const response = NextResponse.json({ message: "Two-factor enabled" });
+  if (renewedSession) {
+    response.cookies.set(renewedSession.name, renewedSession.value, renewedSession.options);
+  }
+  return response;
 }
 
 export const POST = defaultResponderForAppDir(postHandler);

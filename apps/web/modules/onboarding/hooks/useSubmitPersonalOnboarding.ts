@@ -5,6 +5,7 @@ import { sessionStorage } from "@calcom/lib/webstorage";
 import { trpc } from "@calcom/trpc/react";
 import { showToast } from "@calcom/ui/components/toast";
 import { setShowWelcomeToCalcomModalFlag } from "@calcom/web/modules/shell/hooks/useWelcomeToCalcomModal";
+import { getSafeSignupRedirectUrl } from "@lib/signup/getSafeSignupRedirectUrl";
 
 const ONBOARDING_REDIRECT_KEY = "onBoardingRedirect";
 const ORG_MODAL_STORAGE_KEY = "showNewOrgModal";
@@ -58,7 +59,12 @@ export const useSubmitPersonalOnboarding = () => {
 
       await utils.viewer.me.get.refetch();
 
-      const redirectUrl = localStorage.getItem(ONBOARDING_REDIRECT_KEY);
+      const storedRedirectUrl = localStorage.getItem(ONBOARDING_REDIRECT_KEY);
+      // Stored at signup from the `redirect` query parameter; only follow it if it stays on this instance
+      const redirectUrl = getSafeSignupRedirectUrl(storedRedirectUrl);
+      if (storedRedirectUrl && !redirectUrl) {
+        localStorage.removeItem(ONBOARDING_REDIRECT_KEY);
+      }
       if (redirectUrl) {
         localStorage.removeItem(ONBOARDING_REDIRECT_KEY);
         router.push(redirectUrl);

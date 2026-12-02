@@ -3,6 +3,7 @@ In this file we can edit all the Primitives from radix-ui/react-tooltip
 when building atoms package this will automatically replace the TooltipPrimitives used in components from all over the monorepo
 ensuring that we don't have issues with atoms.
 */
+import type { JSX } from "react";
 import * as TooltipPrimitives from "@radix-ui/react-tooltip-atoms";
 
 const PortalAsFragment: React.FC<{ children: JSX.Element }> = ({ children }) => <>{children}</>;

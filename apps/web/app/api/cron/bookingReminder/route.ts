@@ -12,11 +12,12 @@ import prisma, { bookingMinimalSelect } from "@calcom/prisma";
 import { BookingStatus, ReminderType } from "@calcom/prisma/enums";
 import type { EventTypeMetadata } from "@calcom/prisma/zod-utils";
 import type { CalendarEvent } from "@calcom/types/Calendar";
+import { isAuthorizedCronRequest } from "@calcom/lib/cronAuth";
 
 async function postHandler(request: NextRequest) {
   const apiKey = request.headers.get("authorization") || request.nextUrl.searchParams.get("apiKey");
 
-  if (process.env.CRON_API_KEY !== apiKey) {
+  if (!isAuthorizedCronRequest(apiKey, { secret: false })) {
     return NextResponse.json({ message: "Not authenticated" }, { status: 401 });
   }
 
@@ -62,6 +63,7 @@ async function postHandler(request: NextRequest) {
         },
         eventType: {
           select: {
+            description: true,
             recurringEvent: true,
             bookingFields: true,
             metadata: true,
@@ -119,7 +121,9 @@ async function postHandler(request: NextRequest) {
       const evt: CalendarEvent = {
         type: booking.title,
         title: booking.title,
-        description: booking.description || undefined,
+        // Booking.description holds the booker's notes: they are text, only `description` is rendered as HTML
+        description: booking.eventType?.description || undefined,
+        additionalNotes: booking.description || undefined,
         customInputs: isPrismaObjOrUndefined(booking.customInputs),
         ...getCalEventResponses({
           bookingFields: booking.eventType?.bookingFields ?? null,

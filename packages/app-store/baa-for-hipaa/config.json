@@ -10,7 +10,7 @@
     "other"
   ],
   "publisher": "Cal.com, Inc.",
-  "email": "support@cal.com",
+  "email": "support@example.com",
   "description": "Request a signed Business Associate Agreement for your HIPAA compliance records",
   "isTemplate": false,
   "__createdUsingCli": true,

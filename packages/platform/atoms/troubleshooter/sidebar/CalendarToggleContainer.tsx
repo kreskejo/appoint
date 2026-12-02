@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { CalendarToggleContainerComponent } from "@calcom/features/troubleshooter/components/CalendarToggleContainerComponent";
 import { useConnectedCalendars } from "../../hooks/useConnectedCalendars";
 

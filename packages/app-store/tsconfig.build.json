@@ -6,11 +6,10 @@
     "emitDeclarationOnly": true,
     "declarationDir": "types",
     "rootDir": ".",
-    "baseUrl": ".",
     "paths": {
       "@components/*": ["../../apps/web/components/*"],
       "@lib/*": ["../../apps/web/lib/*"],
-      "@prisma/client/*": ["@calcom/prisma/client/*"]
+      "@prisma/client/*": ["./@calcom/prisma/client/*"]
     },
     "resolveJsonModule": true,
     "experimentalDecorators": true

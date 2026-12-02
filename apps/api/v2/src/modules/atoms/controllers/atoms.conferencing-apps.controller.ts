@@ -2,11 +2,13 @@ import { API_VERSIONS_VALUES } from "@/lib/api-versions";
 import { ConferencingAtomsService } from "@/modules/atoms/services/conferencing-atom.service";
 import { GetUser } from "@/modules/auth/decorators/get-user/get-user.decorator";
 import { ApiAuthGuard } from "@/modules/auth/guards/api-auth/api-auth.guard";
+import { PermissionsGuard } from "@/modules/auth/guards/permissions/permissions.guard";
+import { Permissions } from "@/modules/auth/decorators/permissions/permissions.decorator";
 import { UserWithProfile } from "@/modules/users/users.repository";
 import { Controller, Get, UseGuards, Version, VERSION_NEUTRAL } from "@nestjs/common";
 import { ApiTags as DocsTags, ApiExcludeController as DocsExcludeController } from "@nestjs/swagger";
 
-import { SUCCESS_STATUS } from "@calcom/platform-constants";
+import { SUCCESS_STATUS, APPS_READ } from "@calcom/platform-constants";
 import { ConnectedApps } from "@calcom/platform-libraries/app-store";
 import { ApiResponse } from "@calcom/platform-types";
 
@@ -26,7 +28,8 @@ export class AtomsConferencingAppsController {
 
   @Get("/conferencing")
   @Version(VERSION_NEUTRAL)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_READ])
   async listUserInstalledConferencingApps(
     @GetUser() user: UserWithProfile
   ): Promise<ApiResponse<ConnectedApps>> {

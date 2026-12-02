@@ -17,9 +17,13 @@ services:
     volumes:
       - database-data:/var/lib/postgresql
     environment:
-      - POSTGRES_USER=unicorn_user
-      - POSTGRES_PASSWORD=magical_password
-      - POSTGRES_DB=calendso
+      # Taken from .env, like the connection strings of the services below. There is no default
+      # password: set POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB and DATABASE_HOST in .env.
+      # (A database volume created with the former built-in credentials keeps them: put
+      # POSTGRES_USER=unicorn_user and POSTGRES_PASSWORD=magical_password into .env, then change the password.)
+      - POSTGRES_USER=${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      - POSTGRES_DB=${POSTGRES_DB:-calendso}
     networks:
       - stack
 
@@ -35,7 +39,7 @@ services:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
 
   calcom:
-    image: calcom.docker.scarf.sh/calcom/cal.diy
+    image: ghcr.io/kreskejo/appoint:latest
     build:
       context: .
       dockerfile: Dockerfile
@@ -45,6 +49,14 @@ services:
         NEXT_PUBLIC_LICENSE_CONSENT: ${NEXT_PUBLIC_LICENSE_CONSENT}
         NEXT_PUBLIC_WEBSITE_TERMS_URL: ${NEXT_PUBLIC_WEBSITE_TERMS_URL}
         NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL: ${NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL}
+        NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME}
+        NEXT_PUBLIC_COMPANY_NAME: ${NEXT_PUBLIC_COMPANY_NAME}
+        NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS: ${NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS}
+        NEXT_PUBLIC_HELP_URL: ${NEXT_PUBLIC_HELP_URL}
+        NEXT_PUBLIC_ANALYTICS_ALLOWED_ORIGINS: ${NEXT_PUBLIC_ANALYTICS_ALLOWED_ORIGINS}
+        NEXT_PUBLIC_LOGO: ${NEXT_PUBLIC_LOGO}
+        NEXT_PUBLIC_LOGO_DARK: ${NEXT_PUBLIC_LOGO_DARK}
+        NEXT_PUBLIC_LOGO_ICON: ${NEXT_PUBLIC_LOGO_ICON}
         NEXT_PUBLIC_SINGLE_ORG_SLUG: ${NEXT_PUBLIC_SINGLE_ORG_SLUG}
         ORGANIZATIONS_ENABLED: ${ORGANIZATIONS_ENABLED}
         CALCOM_TELEMETRY_DISABLED: ${CALCOM_TELEMETRY_DISABLED}
@@ -118,8 +130,10 @@ services:
       - redis
 
   # Optional use of Prisma Studio. In production, comment out or remove the section below to prevent unwanted access to your database.
+  # Prisma Studio has no login: whoever reaches the port reads and writes the whole database. The port is
+  # bound to the loopback interface of the host for that reason; never publish it on another interface.
   studio:
-    image: calcom.docker.scarf.sh/calcom/cal.diy
+    image: ghcr.io/kreskejo/appoint:latest
     restart: always
     networks:
       - stack

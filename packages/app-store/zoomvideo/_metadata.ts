@@ -1,3 +1,4 @@
+import { productName as APP_NAME } from "@calcom/i18n/brand";
 import type { AppMeta } from "@calcom/types/App";
 
 export const metadata = {
@@ -9,12 +10,12 @@ export const metadata = {
   categories: ["conferencing"],
   variant: "conferencing",
   logo: "icon.svg",
-  publisher: "Cal.diy",
+  publisher: APP_NAME,
   url: "https://zoom.us/",
   category: "conferencing",
   slug: "zoom",
   title: "Zoom Video",
-  email: "help@cal.com",
+  email: "support@example.com",
   appData: {
     location: {
       default: false,

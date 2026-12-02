@@ -12,6 +12,7 @@ import {
 } from "@calcom/lib/constants";
 import logger from "@calcom/lib/logger";
 import { isTrustedInternalUrl, logBlockedSSRFAttempt, validateUrlForSSRF } from "@calcom/lib/ssrfProtection";
+import { safeFetch } from "@calcom/lib/ssrfSafeFetch";
 import { buildLegacyRequest } from "@lib/buildLegacyCtx";
 import { defaultResponderForAppDir } from "app/api/defaultResponderForAppDir";
 import { cookies, headers } from "next/headers";
@@ -183,7 +184,7 @@ async function getHandler(request: NextRequest) {
   const [subdomain] = domains;
   const teamLogos = await getTeamLogos(subdomain, isValidOrgDomain);
 
-  // Resolve all icon types to team logos, falling back to Cal.diy defaults.
+  // Resolve all icon types to team logos, falling back to Appoint defaults.
   const type: LogoType = parsedQuery?.type && isValidLogoType(parsedQuery.type) ? parsedQuery.type : "logo";
   const logoDefinition = logoDefinitions[type];
   const filteredLogo = teamLogos[logoDefinition.source] ?? logoDefinition.fallback;
@@ -203,9 +204,17 @@ async function getHandler(request: NextRequest) {
         // Graceful degradation: use default logo instead of error
         response = await fetch(logoDefinition.fallback);
       } else {
-        response = await fetch(filteredLogo, {
-          signal: AbortSignal.timeout(10000), // 10s conservative timeout
-        });
+        if (filteredLogo.startsWith("data:")) {
+          response = await fetch(filteredLogo);
+        } else {
+          // Checks the address of every connection, also after a redirect; an oversized or blocked
+          // logo falls back to the default one
+          response = await safeFetch(
+            filteredLogo,
+            { signal: AbortSignal.timeout(10000) },
+            { timeoutMs: 10000, maxResponseBytes: 5 * 1024 * 1024, context: "team-logo" }
+          ).catch(() => fetch(logoDefinition.fallback));
+        }
       }
     }
 

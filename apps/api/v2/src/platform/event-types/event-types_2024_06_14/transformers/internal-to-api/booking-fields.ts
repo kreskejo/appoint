@@ -496,7 +496,6 @@ const SystemFieldsSchema = z.union([
 ]);
 
 export const BookingFieldSchema = z.union([CustomFieldsSchema, SystemFieldsSchema]);
-export const BookingFieldsSchema = z.array(BookingFieldSchema);
 
 export const systemBeforeFieldName: NameSystemField = {
   type: "name",

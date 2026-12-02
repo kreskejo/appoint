@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { useEffect } from "react";
 import type { z } from "zod";
 
@@ -8,6 +9,7 @@ import type {
 import Widgets from "@calcom/features/form-builder/widgets";
 import PhoneInput from "@calcom/web/components/phone-input";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
+import { markdownToSafeHTML } from "@calcom/lib/markdownToSafeHTML";
 import type { fieldSchema, variantsConfigSchema, FieldType } from "@calcom/prisma/zod-utils";
 import { AddressInput } from "@calcom/ui/components/address";
 import { InfoBadge } from "@calcom/ui/components/badge";
@@ -542,8 +544,8 @@ export const Components: Record<FieldType, Component> = {
             checked={value}
             disabled={readOnly}
             description=""
-            // Form Builder ensures that it would be safe HTML in here if the field type supports it. So, we can safely use label value in `descriptionAsSafeHtml`
-            descriptionAsSafeHtml={label ?? ""}
+            // The label is rendered as HTML, so it is sanitised right here whatever the caller passed
+            descriptionAsSafeHtml={markdownToSafeHTML(label ?? "")}
           />
         </div>
       );

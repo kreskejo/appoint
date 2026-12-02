@@ -123,13 +123,21 @@ function createMockBooking(overrides: {
   uid: string;
   oneTimePassword: string;
   recurringEventId?: string | null;
+  userId?: number | null;
+  paid?: boolean;
+  payment?: { success: boolean }[];
 }) {
   DB.bookings[overrides.uid] = {
     id: overrides.id,
     uid: overrides.uid,
     oneTimePassword: overrides.oneTimePassword,
     recurringEventId: overrides.recurringEventId ?? null,
-  };
+    // The organizer of the booking; the tests act as user 42 unless they say otherwise.
+    userId: overrides.userId === undefined ? 42 : overrides.userId,
+    paid: overrides.paid ?? false,
+    payment: overrides.payment ?? [],
+    eventType: null,
+  } as (typeof DB.bookings)[string];
 }
 
 function createMockUser(overrides: {
@@ -391,6 +399,74 @@ describe("verify-booking-token route", () => {
       const res = await GET(req, { params: Promise.resolve({}) });
 
       expectErrorRedirect(res, "/booking/booking-uid", "Error confirming booking");
+      expect(mockConfirmHandler).not.toHaveBeenCalled();
+    });
+
+    it("refuses a user id from the query that is not a host of the booking (WRB-02)", async () => {
+      createMockBooking({ id: 1, uid: "booking-uid", oneTimePassword: "valid-token", userId: 7 });
+      createMockUser({
+        id: 42,
+        uuid: "user-uuid",
+        email: "attacker@example.com",
+        username: "attacker",
+        role: "USER",
+        destinationCalendar: null,
+      });
+
+      const req = createMockRequest(
+        "https://app.example.com/api/verify-booking-token?action=accept&token=valid-token&bookingUid=booking-uid&userId=42",
+        "GET"
+      );
+      const res = await GET(req, { params: Promise.resolve({}) });
+
+      expectErrorRedirect(res, "/booking/booking-uid", "Error confirming booking");
+      expect(mockConfirmHandler).not.toHaveBeenCalled();
+    });
+
+    it("refuses a token that is paired with the uid of another booking", async () => {
+      createMockBooking({ id: 1, uid: "booking-uid", oneTimePassword: "valid-token" });
+      createMockUser({
+        id: 42,
+        uuid: "user-uuid",
+        email: "test@example.com",
+        username: "testuser",
+        role: "USER",
+        destinationCalendar: null,
+      });
+
+      const req = createMockRequest(
+        "https://app.example.com/api/verify-booking-token?action=accept&token=valid-token&bookingUid=other-uid&userId=42",
+        "GET"
+      );
+      await GET(req, { params: Promise.resolve({}) });
+
+      expect(mockConfirmHandler).not.toHaveBeenCalled();
+    });
+
+    it("does not confirm a booking whose payment is still outstanding", async () => {
+      createMockBooking({
+        id: 1,
+        uid: "booking-uid",
+        oneTimePassword: "valid-token",
+        paid: false,
+        payment: [{ success: false }],
+      });
+      createMockUser({
+        id: 42,
+        uuid: "user-uuid",
+        email: "test@example.com",
+        username: "testuser",
+        role: "USER",
+        destinationCalendar: null,
+      });
+
+      const req = createMockRequest(
+        "https://app.example.com/api/verify-booking-token?action=accept&token=valid-token&bookingUid=booking-uid&userId=42",
+        "GET"
+      );
+      const res = await GET(req, { params: Promise.resolve({}) });
+
+      expectErrorRedirect(res, "/booking/booking-uid", "This booking has not been paid yet");
       expect(mockConfirmHandler).not.toHaveBeenCalled();
     });
 

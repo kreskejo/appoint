@@ -1,3 +1,4 @@
+import { productName as APP_NAME } from "@calcom/i18n/brand";
 import process from "node:process";
 import { validJson } from "@calcom/lib/jsonUtils";
 import type { AppMeta } from "@calcom/types/App";
@@ -14,10 +15,10 @@ export const metadata = {
   title: "Google Meet",
   variant: "conferencing",
   logo: "logo.webp",
-  publisher: "Cal.diy",
+  publisher: APP_NAME,
   url: "https://cal.com/",
   isGlobal: false,
-  email: "help@cal.com",
+  email: "support@example.com",
   appData: {
     location: {
       linkType: "dynamic",

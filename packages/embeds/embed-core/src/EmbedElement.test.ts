@@ -1,6 +1,6 @@
 import { fakeDeviceMatchesMediaQuery } from "../test/__mocks__/windowMatchMedia";
 
-import type { AllPossibleLayouts, EmbedPageType } from "src/types";
+import type { AllPossibleLayouts, EmbedPageType } from "./types";
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import type { Mock } from "vitest";
 

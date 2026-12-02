@@ -1,3 +1,4 @@
+import { routeParam } from "@/lib/route-param";
 import { EventTypesRepository_2024_06_14 } from "@/platform/event-types/event-types_2024_06_14/event-types.repository";
 import { ApiAuthGuardUser } from "@/modules/auth/strategies/api-auth/api-auth.strategy";
 import { WebhooksService } from "@/modules/webhooks/services/webhooks.service";
@@ -25,8 +26,8 @@ export class IsUserEventTypeWebhookGuard implements CanActivate {
       .switchToHttp()
       .getRequest<Request & { webhook: Webhook } & { eventType: EventType }>();
     const user = request.user as ApiAuthGuardUser;
-    const webhookId = request.params.webhookId;
-    const eventTypeId = request.params.eventTypeId;
+    const webhookId = routeParam(request.params.webhookId);
+    const eventTypeId = routeParam(request.params.eventTypeId);
 
     if (!user) {
       throw new ForbiddenException("IsUserEventTypeWebhookGuard - No user associated with the request.");

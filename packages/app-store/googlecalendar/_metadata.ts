@@ -1,3 +1,4 @@
+import { productName as APP_NAME } from "@calcom/i18n/brand";
 import process from "node:process";
 import { validJson } from "@calcom/lib/jsonUtils";
 import type { AppMeta } from "@calcom/types/App";
@@ -13,10 +14,10 @@ export const metadata = {
   category: "calendar",
   categories: ["calendar"],
   logo: "icon.svg",
-  publisher: "Cal.diy",
+  publisher: APP_NAME,
   slug: "google-calendar",
   url: "https://cal.com/",
-  email: "help@cal.com",
+  email: "support@example.com",
   dirName: "googlecalendar",
   isOAuth: true,
   delegationCredential: {

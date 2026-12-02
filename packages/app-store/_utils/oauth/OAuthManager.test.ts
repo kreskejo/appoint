@@ -40,7 +40,7 @@ function getExpiredTokenObject() {
 describe("Credential Sync Disabled", () => {
   const useCredentialSyncVariables = credentialSyncVariables;
   describe("API: `getTokenObjectOrFetch`", () => {
-    describe("`fetchNewTokenObject` gets called with refresh_token arg", async () => {
+    describe("`fetchNewTokenObject` gets called with refresh_token arg", () => {
       test('refresh_token argument would be null if "refresh_token" is not present in the currentTokenObject', async () => {
         const userId = 1;
         const invalidateTokenObject = vi.fn();
@@ -411,9 +411,9 @@ describe("Credential Sync Disabled", () => {
         expireAccessToken: expireAccessToken,
       });
 
-      expect(async () => {
+      await expect(async () => {
         return auth.getTokenObjectOrFetch();
-      }).rejects.toThrowError("could not refresh the token");
+      }).rejects.toThrow("could not refresh the token");
     });
 
     test("if fetchNewTokenObject throws error that's not handled by isTokenObjectUnusable and isAccessTokenUnusable then auth.getTokenObjectOrFetch would still not throw error", async () => {
@@ -444,9 +444,9 @@ describe("Credential Sync Disabled", () => {
         expireAccessToken: expireAccessToken,
       });
 
-      expect(async () => {
+      await expect(async () => {
         return auth.getTokenObjectOrFetch();
-      }).rejects.toThrowError("fetchNewTokenObject error");
+      }).rejects.toThrow("fetchNewTokenObject error");
     });
 
     test("if fetchNewTokenObject throws error that's handled by isTokenObjectUnusable then auth.getTokenObjectOrFetch would still throw error but a different one as access_token won't be available", async () => {
@@ -479,9 +479,9 @@ describe("Credential Sync Disabled", () => {
         expireAccessToken: expireAccessToken,
       });
 
-      expect(async () => {
+      await expect(async () => {
         return auth.getTokenObjectOrFetch();
-      }).rejects.toThrowError("fetchNewTokenObject error");
+      }).rejects.toThrow("fetchNewTokenObject error");
     });
 
     test("when currentTokenObject is not set, but getCurrentTokenObject is set", async () => {
@@ -840,7 +840,7 @@ describe("Credential Sync Disabled", () => {
         auth.request(() => {
           throw new Error("Internal Server Error");
         })
-      ).rejects.toThrowError("Internal Server Error");
+      ).rejects.toThrow("Internal Server Error");
 
       expect(invalidateTokenObject).toHaveBeenCalled();
     });
@@ -936,7 +936,7 @@ describe("Credential Sync Disabled", () => {
           updateTokenObject: updateTokenObject,
           expireAccessToken: expireAccessToken,
         })
-    ).not.toThrowError();
+    ).not.toThrow();
   });
 });
 
@@ -1101,7 +1101,7 @@ describe("Credential Sync Enabled", () => {
             updateTokenObject: updateTokenObject,
             expireAccessToken: expireAccessToken,
           })
-      ).toThrowError("resourceOwner should have id set");
+      ).toThrow("resourceOwner should have id set");
     });
   });
 

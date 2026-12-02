@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 
 import { CreateOAuthClientInput, UpdateOAuthClientInput } from "@calcom/platform-types";
 
@@ -13,6 +13,17 @@ export class OAuthClientsService {
     private readonly oauthClientsInputService: OAuthClientsInputService,
     private readonly oauthClientsOutputService: OAuthClientsOutputService
   ) {}
+
+  /**
+   * Platform OAuth clients exist for platform organizations. A client on anything else (an ordinary
+   * team, a plain organization) would let its creator sign in as that team's owner with the secret.
+   */
+  async assertPlatformOrganization(organizationId: number) {
+    const organization = await this.oauthClientRepository.getOrganizationFlags(organizationId);
+    if (!organization?.isOrganization || !organization.isPlatform) {
+      throw new ForbiddenException("OAuth clients can only be created for a platform organization.");
+    }
+  }
 
   async createOAuthClient(organizationId: number, input: CreateOAuthClientInput) {
     const transformedInput = this.oauthClientsInputService.transformCreateOAuthClientInput(input);

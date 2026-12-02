@@ -165,7 +165,7 @@ type WeekDayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  */
 export const weekdayToWeekIndex = (weekday: WeekDays | string | number | undefined) => {
   if (typeof weekday === "undefined") return 0;
-  if (typeof weekday === "number") return weekday >= 0 && weekday >= 6 ? (weekday as WeekDayIndex) : 0;
+  if (typeof weekday === "number") return weekday >= 0 && weekday <= 6 ? (weekday as WeekDayIndex) : 0;
   return (weekDays.indexOf(weekday as WeekDays) as WeekDayIndex) || 0;
 };
 
@@ -195,44 +195,6 @@ export const timeZoneWithDST = (timeZone: string): boolean => {
   const jan = dayjs.tz(`${new Date().getFullYear()}-01-01T00:00:00`, timeZone);
   const jul = dayjs.tz(`${new Date().getFullYear()}-07-01T00:00:00`, timeZone);
   return jan.utcOffset() !== jul.utcOffset();
-};
-
-/**
- * Get DST difference.
- * Today clocks are almost always set one hour back or ahead.
- * However, on Lord Howe Island, Australia, clocks are set only 30 minutes forward
- * from LHST (UTC+10:30) to LHDT (UTC+11) during DST.
- * @param timeZone Time Zone Name (Ex. America/Mazatlan)
- * @returns minutes
- */
-export const getDSTDifference = (timeZone: string): number => {
-  const jan = dayjs.tz(`${new Date().getFullYear()}-01-01T00:00:00`, timeZone);
-  const jul = dayjs.tz(`${new Date().getFullYear()}-07-01T00:00:00`, timeZone);
-  return jul.utcOffset() - jan.utcOffset();
-};
-
-/**
- * Get UTC offset of given time zone when in DST
- * @param timeZone Time Zone Name (Ex. America/Mazatlan)
- * @returns minutes
- */
-export const getUTCOffsetInDST = (timeZone: string) => {
-  if (timeZoneWithDST(timeZone)) {
-    const jan = dayjs.tz(`${new Date().getFullYear()}-01-01T00:00:00`, timeZone);
-    const jul = dayjs.tz(`${new Date().getFullYear()}-07-01T00:00:00`, timeZone);
-    return jan.utcOffset() < jul.utcOffset() ? jul.utcOffset() : jan.utcOffset();
-  }
-  return 0;
-};
-/**
- * Verifies if given time zone is in DST
- * @param date
- * @returns
- */
-export const isInDST = (date: Dayjs) => {
-  const timeZone = getTimeZone(date);
-
-  return timeZoneWithDST(timeZone) && date.utcOffset() === getUTCOffsetInDST(timeZone);
 };
 
 /**

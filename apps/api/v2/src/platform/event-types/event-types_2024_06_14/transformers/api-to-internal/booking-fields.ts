@@ -1,3 +1,4 @@
+import { BadRequestException } from "@nestjs/common";
 import type {
   InputBookingField_2024_06_14,
   PhoneDefaultFieldOutput_2024_06_14,
@@ -50,7 +51,35 @@ export function transformBookingFieldsApiToInternal(bookingFields: InputBookingF
   return customBookingFields;
 }
 
+const HTML_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+/** For values that are written into stored HTML (`labelAsSafeHtml`). */
+export function escapeHtml(value: string): string {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => HTML_ESCAPES[character]);
+}
+
+/**
+ * Labels are shown to bookers, checkbox labels as HTML, also inside the pages of platform customers that
+ * embed the Booker atom. HTML markup in a label is refused when the event type is saved (markdown stays
+ * possible). The input DTO says the same; this check does not depend on how the DTO package was built.
+ */
+function assertNoHtmlInLabel(field: InputBookingField) {
+  const label = "label" in field ? field.label : undefined;
+  if (typeof label === "string" && /<[a-zA-Z/!?]/.test(label)) {
+    throw new BadRequestException(
+      `Booking field ${"slug" in field ? `'${field.slug}' ` : ""}label must not contain HTML tags.`
+    );
+  }
+}
+
 function getBaseProperties(field: InputBookingField): CustomField | SystemField {
+  assertNoHtmlInLabel(field);
   if (fieldIsSelect(field)) {
     return {
       name: field.slug,
@@ -196,7 +225,7 @@ function getBaseProperties(field: InputBookingField): CustomField | SystemField 
       name: field.slug,
       type: field.type,
       label: field.label,
-      labelAsSafeHtml: `<p>${field.label}</p>\n`,
+      labelAsSafeHtml: `<p>${escapeHtml(field.label)}</p>\n`,
       sources: [
         {
           id: "user",
@@ -218,7 +247,7 @@ function getBaseProperties(field: InputBookingField): CustomField | SystemField 
       type: field.type,
       label: field.label,
       placeholder: "placeholder" in field ? field.placeholder : "",
-      labelAsSafeHtml: `<p>${field.label}</p>\n`,
+      labelAsSafeHtml: `<p>${escapeHtml(field.label)}</p>\n`,
       sources: [
         {
           id: "user",

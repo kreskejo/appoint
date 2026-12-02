@@ -92,15 +92,10 @@ const PasswordView = ({ user }: PasswordViewProps) => {
       formMethods.resetField("oldPassword");
       formMethods.resetField("newPassword");
 
-      if (data?.user.role === "INACTIVE_ADMIN") {
-        /*
-      AdminPasswordBanner component relies on the role returned from the session.
-      Next-Auth doesn't provide a way to revalidate the session cookie,
-      so this a workaround to hide the banner after updating the password.
-      discussion: https://github.com/nextauthjs/next-auth/discussions/4229
-      */
-        signOut({ callbackUrl: "/auth/login" });
-      }
+      // Changing the password ends every session of the account on the server, this one included
+      // (a stolen session must not survive it), so the user signs in again with the new password.
+      // It also refreshes the role in the session, which the AdminPasswordBanner relies on.
+      signOut({ callbackUrl: "/auth/login" });
     },
     onError: (error) => {
       showToast(`${t("error_updating_password")}, ${t(error.message)}`, "error");

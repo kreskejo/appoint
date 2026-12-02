@@ -204,7 +204,7 @@ describe(
             await handleNewBooking({
               bookingData: mockBookingAboveLimit,
             })
-        ).rejects.toThrowError("no_available_users_found_error");
+        ).rejects.toThrow("no_available_users_found_error");
       });
 
       test(`Booking limits per day`, async ({}) => {
@@ -291,7 +291,7 @@ describe(
             await handleNewBooking({
               bookingData: mockBookingAboveLimit,
             })
-        ).rejects.toThrowError("no_available_users_found_error");
+        ).rejects.toThrow("no_available_users_found_error");
       });
 
       test(`Booking limits per month`, async ({}) => {
@@ -423,7 +423,7 @@ describe(
             await handleNewBooking({
               bookingData: mockBookingAboveLimit,
             })
-        ).rejects.toThrowError("no_available_users_found_error");
+        ).rejects.toThrow("no_available_users_found_error");
       });
 
       test(`Booking limits per year`, async ({}) => {
@@ -546,7 +546,7 @@ describe(
             await handleNewBooking({
               bookingData: mockBookingAboveLimit,
             })
-        ).rejects.toThrowError("no_available_users_found_error");
+        ).rejects.toThrow("no_available_users_found_error");
       });
     });
   },

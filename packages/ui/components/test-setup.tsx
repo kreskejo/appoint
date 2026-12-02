@@ -1,7 +1,15 @@
-import matchers from "@testing-library/jest-dom/matchers";
+import * as matchers from "@testing-library/jest-dom/matchers";
 import { cleanup } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, vi } from "vitest";
+
+// jsdom has no layout, so a Range cannot report a rectangle. The rich text editor asks for one when
+// the selection moves; without this it throws after the test that triggered it has already finished.
+if (typeof Range !== "undefined" && !Range.prototype.getBoundingClientRect) {
+  const emptyRect = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) };
+  Range.prototype.getBoundingClientRect = () => emptyRect as DOMRect;
+  Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
+}
 
 // For next.js webapp compponent that use "preserve" for jsx in tsconfig.json
 global.React = React;

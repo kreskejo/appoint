@@ -10,7 +10,6 @@ import CredentialActionsDropdown from "@calcom/web/modules/apps/components/Crede
 import AdditionalCalendarSelector from "@calcom/web/modules/calendars/components/AdditionalCalendarSelector";
 import { CalendarSwitch } from "@calcom/web/modules/calendars/components/CalendarSwitch";
 import Link from "next/link";
-import React from "react";
 
 export enum SelectedCalendarSettingsScope {
   User = "user",

@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ArrayPath,
@@ -420,6 +421,9 @@ export function parseTimeString(input: string, timeFormat: number | null): Date 
   return new Date(new Date().setUTCHours(hours, minutes, 0, 0));
 }
 
+// react-select takes components by reference. Defined once here, so it is not a new component on each render.
+const NoIndicator = (): null => null;
+
 const LazySelect = ({
   value,
   min,
@@ -543,8 +547,8 @@ const LazySelect = ({
       value={currentOption}
       onMenuClose={() => filter({ current: value })}
       components={{
-        DropdownIndicator: () => null,
-        IndicatorSeparator: () => null,
+        DropdownIndicator: NoIndicator,
+        IndicatorSeparator: NoIndicator,
       }}
       onInputChange={handleInputChange}
       filterOption={() => true}

@@ -1,3 +1,4 @@
+import { buildCssVarsStyleText } from "./src/lib/cssVars";
 import type { EmbedThemeConfig } from "./src/types";
 
 export default function EmbedInitIframe() {
@@ -46,28 +47,19 @@ export default function EmbedInitIframe() {
   window.CalEmbed = window.CalEmbed || {};
 
   window.CalEmbed.applyCssVars = (cssVarsPerTheme) => {
-    const cssVarsStyle = [];
-    if (cssVarsPerTheme) {
-      for (const [themeName, cssVars] of Object.entries(cssVarsPerTheme)) {
-        cssVarsStyle.push(`.${themeName} {`);
-        for (const [cssVarName, value] of Object.entries(cssVars)) {
-          // The styles are applied inline on .light/.dark elements by the codebase(useCalcomTheme). So, to make sure embed styles take precedence, we add !important
-          cssVarsStyle.push(`--${cssVarName}: ${value} !important;`);
-        }
-        cssVarsStyle.push(`}`);
-      }
-    }
+    // Names and values come from the embedding page by postMessage; only allow-listed ones reach the sheet
+    const cssVarsStyleText = buildCssVarsStyleText(cssVarsPerTheme);
 
     const existingStyleEl = document.head.querySelector("#embed-css-vars") as HTMLStyleElement;
     if (existingStyleEl) {
       console.warn("Existing embed CSS Vars are being reset");
-      existingStyleEl.innerText = cssVarsStyle.join("\n");
+      existingStyleEl.innerText = cssVarsStyleText;
       return;
     }
 
     const style = document.createElement("style");
     style.id = "embed-css-vars";
-    style.innerText = cssVarsStyle.join("\n");
+    style.innerText = cssVarsStyleText;
     document.head.appendChild(style);
   };
 }

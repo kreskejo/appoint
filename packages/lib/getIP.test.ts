@@ -1,160 +1,108 @@
 import type { NextApiRequest } from "next";
-import { afterEach, describe, expect, it } from "vitest";
-import getIP, { isIpInBanlist, parseIpFromHeaders } from "./getIP";
-
-function buildRequest(headers: Record<string, string>): Request {
-  return new Request("https://example.com", { headers });
-}
-
-function buildNextApiRequest(headers: Record<string, string | string[]>): NextApiRequest {
-  return { headers } as unknown as NextApiRequest;
-}
+import { afterEach, describe, expect, it, vi } from "vitest";
+import getIP, { getIPFromHeaders, getIpRateLimitBucket, parseIpFromHeaders } from "./getIP";
 
 describe("parseIpFromHeaders", () => {
-  it("returns the first IP from a comma-separated string", () => {
-    expect(parseIpFromHeaders("1.2.3.4, 5.6.7.8")).toBe("1.2.3.4");
+  it("takes the leftmost IP from a comma-joined string", () => {
+    expect(parseIpFromHeaders("1.1.1.1, 2.2.2.2")).toBe("1.1.1.1");
   });
-
-  it("returns the single IP when there is no comma", () => {
-    expect(parseIpFromHeaders("1.2.3.4")).toBe("1.2.3.4");
+  it("splits the first element of an array header that itself holds a list", () => {
+    expect(parseIpFromHeaders(["1.1.1.1, 2.2.2.2", "3.3.3.3"])).toBe("1.1.1.1");
   });
-
-  it("returns the first element when given an array", () => {
-    expect(parseIpFromHeaders(["1.2.3.4", "5.6.7.8"])).toBe("1.2.3.4");
+  it("trims surrounding whitespace", () => {
+    expect(parseIpFromHeaders("  9.9.9.9 ")).toBe("9.9.9.9");
   });
-
-  it("trims leading/trailing whitespace from a padded string value", () => {
-    expect(parseIpFromHeaders("  1.2.3.4  , 5.6.7.8")).toBe("1.2.3.4");
-  });
-
-  it("trims whitespace after splitting on comma", () => {
-    expect(parseIpFromHeaders("1.2.3.4 , 5.6.7.8")).toBe("1.2.3.4");
-  });
-
-  it("trims leading/trailing whitespace from a padded array element", () => {
-    expect(parseIpFromHeaders(["  1.2.3.4  ", "5.6.7.8"])).toBe("1.2.3.4");
-  });
-  it("returns an empty string for an empty array instead of throwing", () => {
+  it("returns empty string for empty input", () => {
+    expect(parseIpFromHeaders("")).toBe("");
     expect(parseIpFromHeaders([])).toBe("");
-  });
-  it("trims tabs and other whitespace, not just spaces", () => {
-    expect(parseIpFromHeaders("\t1.2.3.4\t, 5.6.7.8")).toBe("1.2.3.4");
   });
 });
 
 describe("getIP", () => {
-  describe("with Web Request", () => {
-    it("returns cf-connecting-ip when present", () => {
-      const req = buildRequest({ "cf-connecting-ip": "1.1.1.1" });
-      expect(getIP(req)).toBe("1.1.1.1");
-    });
-
-    it("prefers cf-connecting-ip over other headers", () => {
-      const req = buildRequest({
-        "cf-connecting-ip": "1.1.1.1",
-        "true-client-ip": "2.2.2.2",
-        "x-forwarded-for": "3.3.3.3",
-        "x-real-ip": "4.4.4.4",
-      });
-      expect(getIP(req)).toBe("1.1.1.1");
-    });
-
-    it("falls back to true-client-ip when cf-connecting-ip is absent", () => {
-      const req = buildRequest({
-        "true-client-ip": "2.2.2.2",
-        "x-forwarded-for": "3.3.3.3",
-        "x-real-ip": "4.4.4.4",
-      });
-      expect(getIP(req)).toBe("2.2.2.2");
-    });
-
-    it("falls back to x-forwarded-for when cf and true-client headers are absent", () => {
-      const req = buildRequest({
-        "x-forwarded-for": "3.3.3.3, 10.0.0.1",
-        "x-real-ip": "4.4.4.4",
-      });
-      expect(getIP(req)).toBe("3.3.3.3");
-    });
-
-    it("falls back to x-real-ip as last resort", () => {
-      const req = buildRequest({ "x-real-ip": "4.4.4.4" });
-      expect(getIP(req)).toBe("4.4.4.4");
-    });
-
-    it("returns 127.0.0.1 when no IP headers are present", () => {
-      const req = buildRequest({});
-      expect(getIP(req)).toBe("127.0.0.1");
-    });
-
-    it("extracts first IP from comma-separated x-forwarded-for", () => {
-      const req = buildRequest({ "x-forwarded-for": "9.9.9.9, 10.0.0.1, 172.16.0.1" });
-      expect(getIP(req)).toBe("9.9.9.9");
-    });
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
-  describe("banlist bypass regression (#29851)", () => {
-    const originalBanlist = process.env.IP_BANLIST;
+  const request = (headers: Record<string, string>) => new Request("http://localhost/api", { headers });
 
-    afterEach(() => {
-      if (originalBanlist === undefined) {
-        delete process.env.IP_BANLIST;
-      } else {
-        process.env.IP_BANLIST = originalBanlist;
-      }
-    });
+  it("ignores client-address headers that any client can send", () => {
+    // Next.js fills x-forwarded-for with the socket address when the client sent none.
+    const base = { "x-forwarded-for": "198.51.100.7" };
 
-    it("still detects a banned IP when x-forwarded-for is padded with whitespace", () => {
-      process.env.IP_BANLIST = JSON.stringify(["1.2.3.4"]);
-      const req = buildRequest({ "x-forwarded-for": "  1.2.3.4  , 5.6.7.8" });
-      expect(isIpInBanlist(req)).toBe(true);
-    });
+    expect(getIP(request({ ...base, "cf-connecting-ip": "6.6.6.6" }))).toBe("198.51.100.7");
+    expect(getIP(request({ ...base, "true-client-ip": "6.6.6.6" }))).toBe("198.51.100.7");
+    expect(getIP(request({ ...base, "x-real-ip": "6.6.6.6" }))).toBe("198.51.100.7");
   });
 
-  describe("with NextApiRequest", () => {
-    it("returns cf-connecting-ip when present", () => {
-      const req = buildNextApiRequest({ "cf-connecting-ip": "1.1.1.1" });
-      expect(getIP(req)).toBe("1.1.1.1");
-    });
+  it("takes the entry the nearest proxy appended, not what the client put in front", () => {
+    expect(getIP(request({ "x-forwarded-for": "1.2.3.4, 198.51.100.7" }))).toBe("198.51.100.7");
+    expect(getIP(request({ "x-forwarded-for": "1.2.3.4,5.6.7.8 , 198.51.100.7" }))).toBe("198.51.100.7");
+  });
 
-    it("prefers cf-connecting-ip over other headers", () => {
-      const req = buildNextApiRequest({
-        "cf-connecting-ip": "1.1.1.1",
-        "true-client-ip": "2.2.2.2",
-        "x-forwarded-for": "3.3.3.3",
-        "x-real-ip": "4.4.4.4",
-      });
-      expect(getIP(req)).toBe("1.1.1.1");
-    });
+  it("gives a client that rotates a spoofed entry the same address every time", () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 50; i++) {
+      seen.add(
+        getIP(request({ "x-forwarded-for": `10.0.0.${i}, 198.51.100.7`, "cf-connecting-ip": `10.1.0.${i}` }))
+      );
+    }
+    expect(Array.from(seen)).toEqual(["198.51.100.7"]);
+  });
 
-    it("falls back to true-client-ip when cf-connecting-ip is absent", () => {
-      const req = buildNextApiRequest({
-        "true-client-ip": "2.2.2.2",
-        "x-real-ip": "4.4.4.4",
-      });
-      expect(getIP(req)).toBe("2.2.2.2");
-    });
+  it("counts WEB_TRUST_PROXY_HOPS entries from the right", () => {
+    vi.stubEnv("WEB_TRUST_PROXY_HOPS", "2");
 
-    it("falls back to x-forwarded-for when cf and true-client headers are absent", () => {
-      const req = buildNextApiRequest({
-        "x-forwarded-for": "3.3.3.3, 10.0.0.1",
-        "x-real-ip": "4.4.4.4",
-      });
-      expect(getIP(req)).toBe("3.3.3.3");
-    });
+    // client-supplied, client as seen by the CDN, CDN as seen by the local proxy
+    expect(getIP(request({ "x-forwarded-for": "1.2.3.4, 203.0.113.9, 172.68.0.1" }))).toBe("203.0.113.9");
+    // shorter list than configured: the leftmost entry is as far as the chain goes
+    expect(getIP(request({ "x-forwarded-for": "203.0.113.9" }))).toBe("203.0.113.9");
+  });
 
-    it("falls back to x-real-ip as last resort", () => {
-      const req = buildNextApiRequest({ "x-real-ip": "4.4.4.4" });
-      expect(getIP(req)).toBe("4.4.4.4");
-    });
+  it("falls back to one hop for an invalid WEB_TRUST_PROXY_HOPS", () => {
+    for (const value of ["0", "-1", "abc", ""]) {
+      vi.stubEnv("WEB_TRUST_PROXY_HOPS", value);
+      expect(getIP(request({ "x-forwarded-for": "1.2.3.4, 198.51.100.7" }))).toBe("198.51.100.7");
+    }
+  });
 
-    it("returns 127.0.0.1 when no IP headers are present", () => {
-      const req = buildNextApiRequest({});
-      expect(getIP(req)).toBe("127.0.0.1");
-    });
+  it("uses the header named in WEB_CLIENT_IP_HEADER, and only that one", () => {
+    vi.stubEnv("WEB_CLIENT_IP_HEADER", "CF-Connecting-IP");
 
-    it("handles array header values (NextApiRequest)", () => {
-      const req = buildNextApiRequest({ "x-forwarded-for": ["5.5.5.5", "6.6.6.6"] });
-      expect(getIP(req)).toBe("5.5.5.5");
-    });
+    expect(
+      getIP(
+        request({
+          "cf-connecting-ip": "203.0.113.9",
+          "true-client-ip": "6.6.6.6",
+          "x-forwarded-for": "1.2.3.4, 172.68.0.1",
+        })
+      )
+    ).toBe("203.0.113.9");
+    // header missing: back to x-forwarded-for
+    expect(getIP(request({ "x-forwarded-for": "1.2.3.4, 172.68.0.1" }))).toBe("172.68.0.1");
+  });
+
+  it("reads Node requests: joined header arrays and the socket address", () => {
+    const withHeader = {
+      headers: { "x-forwarded-for": ["1.2.3.4", "198.51.100.7"], "x-real-ip": "6.6.6.6" },
+      socket: { remoteAddress: "10.0.0.1" },
+    } as unknown as NextApiRequest;
+    const withoutHeader = {
+      headers: { "x-real-ip": "6.6.6.6" },
+      socket: { remoteAddress: "::ffff:198.51.100.7" },
+    } as unknown as NextApiRequest;
+
+    expect(getIP(withHeader)).toBe("198.51.100.7");
+    expect(getIP(withoutHeader)).toBe("198.51.100.7");
+    expect(getIPFromHeaders({})).toBe("127.0.0.1");
+  });
+});
+
+describe("getIpRateLimitBucket", () => {
+  it("keeps IPv4 addresses and groups IPv6 addresses by /64", () => {
+    expect(getIpRateLimitBucket("198.51.100.7")).toBe("198.51.100.7");
+    expect(getIpRateLimitBucket("2001:db8:1:2:aaaa:bbbb:cccc:dddd")).toBe("2001:db8:1:2::/64");
+    expect(getIpRateLimitBucket("2001:0db8:0001:0002::1")).toBe("2001:db8:1:2::/64");
+    expect(getIpRateLimitBucket("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(getIpRateLimitBucket("::1")).toBe("0:0:0:0::/64");
   });
 });

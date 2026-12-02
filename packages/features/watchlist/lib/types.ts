@@ -25,14 +25,6 @@ export interface WatchlistAudit {
   watchlistId: string | null;
 }
 
-export interface WatchlistEventAudit {
-  id: string;
-  watchlistId: string;
-  eventTypeId: number;
-  actionTaken: WatchlistAction;
-  timestamp: Date;
-}
-
 // Input types for creating/updating watchlist entries
 export interface CreateWatchlistInput {
   type: WatchlistType;
@@ -57,5 +49,3 @@ export type WatchlistEntry = Watchlist;
 export type CreateWatchlistEntryData = CreateWatchlistInput;
 export type UpdateWatchlistEntryData = UpdateWatchlistInput;
 
-// Type aliases for convenience
-export type WatchlistEvent = WatchlistEventAudit;

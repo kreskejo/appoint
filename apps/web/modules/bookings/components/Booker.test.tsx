@@ -10,7 +10,6 @@ import "./__mocks__/Section";
 import { constantsScenarios } from "@calcom/lib/__mocks__/constants";
 import "@calcom/lib/__mocks__/logger";
 
-import React from "react";
 import { vi } from "vitest";
 
 vi.mock("next/navigation", async (importOriginal) => {
@@ -182,7 +181,7 @@ describe("Booker", () => {
     constantsScenarios.set({
       PUBLIC_QUICK_AVAILABILITY_ROLLOUT: "100",
       POWERED_BY_URL: "https://go.cal.com/booking",
-      APP_NAME: "Cal.diy",
+      APP_NAME: "Appoint",
     });
     vi.clearAllMocks();
   });

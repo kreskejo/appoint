@@ -1,3 +1,4 @@
+import { safeFetch } from "@calcom/lib/ssrfSafeFetch";
 import { v4 as uuidv4 } from "uuid";
 import type z from "zod";
 
@@ -36,6 +37,22 @@ interface BTCPayInvoice {
   [key: string]: any;
 }
 
+const BTCPAY_REQUEST_TIMEOUT_MS = 15_000;
+const BTCPAY_MAX_RESPONSE_BYTES = 1024 * 1024;
+
+/**
+ * Joins the user's server URL and a fixed API path. A query string or fragment in the server URL
+ * would cut the path off (`http://host/x?` + path), so the base may consist of origin and path only.
+ */
+export function buildBtcPayApiUrl(serverUrl: string, endpoint: string): string {
+  const base = new URL(serverUrl);
+  if ((base.protocol !== "http:" && base.protocol !== "https:") || /[?#]/.test(serverUrl) || base.username || base.password) {
+    throw new Error("BTCPay server URL is not valid");
+  }
+  const basePath = base.pathname.endsWith("/") ? base.pathname.slice(0, -1) : base.pathname;
+  return `${base.origin}${basePath}${endpoint}`;
+}
+
 class BTCPayServerPaymentService implements IAbstractPaymentService {
   private credentials: z.infer<typeof btcpayCredentialKeysSchema> | null;
   private bookingPaymentRepository: IBookingPaymentRepository;
@@ -56,19 +73,27 @@ class BTCPayServerPaymentService implements IAbstractPaymentService {
   private async BTCPayApiCall(endpoint: string, options: RequestInit = {}) {
     if (!this.credentials) throw new Error("BTCPay server credentials not found");
 
-    const serverUrl = this.credentials.serverUrl.endsWith("/")
-      ? this.credentials.serverUrl.slice(0, -1)
-      : this.credentials.serverUrl;
-    const url = `${serverUrl}${endpoint}`;
+    const url = buildBtcPayApiUrl(this.credentials.serverUrl, endpoint);
     const headers = {
       Authorization: `token ${this.credentials.apiKey}`,
       "Content-Type": "application/json",
       Accept: "application/json",
-      ...options.headers,
+      ...(options.headers as Record<string, string> | undefined),
     };
 
     try {
-      const response = await fetch(url, { ...options, headers });
+      // The server URL is set by the user. safeFetch refuses internal addresses at connect time;
+      // a redirect is not followed, it would carry the API key to another host.
+      const response = await safeFetch(
+        url,
+        {
+          method: options.method,
+          body: typeof options.body === "string" ? options.body : undefined,
+          headers,
+          redirect: "manual",
+        },
+        { timeoutMs: BTCPAY_REQUEST_TIMEOUT_MS, maxResponseBytes: BTCPAY_MAX_RESPONSE_BYTES, context: "btcpay" }
+      );
       if (!response.ok) {
         const errorText = await response.text();
         throw new Error(`BTCPay server API error (${response.status}): ${errorText}`);

@@ -1,3 +1,9 @@
+import { isApiKeyExpired, resolveReschedulingUserId } from "@/platform/bookings/lib/rescheduling-user";
+import {
+  pickCancelBookingFields,
+  stripInternalBookingFields,
+} from "@/platform/bookings/lib/internal-booking-fields";
+import { hideSeatedBookingDetails } from "@/platform/bookings/lib/seated-booking-privacy";
 import {
   BOOKING_READ,
   BOOKING_WRITE,
@@ -14,7 +20,6 @@ import {
   handleCancelBooking,
   handleMarkNoShow,
 } from "@calcom/platform-libraries";
-import { makeUserActor } from "@calcom/platform-libraries/bookings";
 import { ErrorCode, HttpError } from "@calcom/platform-libraries/errors";
 import type { ApiResponse } from "@calcom/platform-types";
 import {
@@ -45,7 +50,7 @@ import { ConfigService } from "@nestjs/config";
 import { ApiQuery, ApiExcludeController as DocsExcludeController } from "@nestjs/swagger";
 import { Request } from "express";
 import { NextApiRequest } from "next/types";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "node:crypto";
 import { CreateBookingInput_2024_04_15 } from "@/platform/bookings/2024-04-15/inputs/create-booking.input";
 import { CreateRecurringBookingInput_2024_04_15 } from "@/platform/bookings/2024-04-15/inputs/create-recurring-booking.input";
 import { MarkNoShowInput_2024_04_15 } from "@/platform/bookings/2024-04-15/inputs/mark-no-show.input";
@@ -169,9 +174,18 @@ export class BookingsController_2024_04_15 {
       throw new NotFoundException(`Booking with UID=${bookingUid} does not exist.`);
     }
 
+    // This route has no guard: whoever knows the uid may read the booking. For a seated booking that is
+    // every participant, so what the others entered and their seat ids are left out.
+    const seatSettings = bookingInfo.eventTypeId
+      ? await this.prismaReadService.prisma.eventType.findUnique({
+          where: { id: bookingInfo.eventTypeId },
+          select: { seatsPerTimeSlot: true, seatsShowAttendees: true },
+        })
+      : null;
+
     return {
       status: SUCCESS_STATUS,
-      data: bookingInfo,
+      data: hideSeatedBookingDetails(bookingInfo, seatSettings),
     };
   }
 
@@ -260,7 +274,7 @@ export class BookingsController_2024_04_15 {
         req.body.uid = bookingUid;
         const bookingRequest = await this.createNextApiBookingRequest(req, oAuthClientId, undefined, isEmbed);
         const res = await handleCancelBooking({
-          bookingData: bookingRequest.body,
+          bookingData: pickCancelBookingFields(bookingRequest.body, bookingUid),
           userId: bookingRequest.userId,
           userUuid: bookingRequest.userUuid,
           arePlatformEmailsEnabled: bookingRequest.arePlatformEmailsEnabled,
@@ -328,7 +342,10 @@ export class BookingsController_2024_04_15 {
       }
       const bookingRequest = await this.createNextApiBookingRequest(req, oAuthClientId, undefined, isEmbed);
       const createdBookings: BookingResponse[] = await this.recurringBookingService.createBooking({
-        bookingData: body.map((booking) => ({ ...booking, creationSource: CreationSource.API_V2 })),
+        bookingData: body.map((booking) => ({
+          ...stripInternalBookingFields(booking),
+          creationSource: CreationSource.API_V2,
+        })),
         bookingMeta: {
           userId: bookingRequest.userId,
           hostname: bookingRequest.headers?.host || "",
@@ -365,7 +382,7 @@ export class BookingsController_2024_04_15 {
         const strippedApiKey = stripApiKey(bearerToken, this.config.get<string>("api.keyPrefix"));
         const apiKeyHash = sha256Hash(strippedApiKey);
         const keyData = await this.apiKeyRepository.getApiKeyFromHash(apiKeyHash);
-        ownerId = keyData?.userId ?? null;
+        ownerId = isApiKeyExpired(keyData?.expiresAt) ? null : (keyData?.userId ?? null);
       } else {
         // Access Token
         ownerId = await this.oAuthFlowService.getOwnerId(bearerToken);
@@ -376,7 +393,7 @@ export class BookingsController_2024_04_15 {
       }
 
       const user = await this.usersRepository.findById(ownerId);
-      if (!user) {
+      if (!user || user.locked) {
         return null;
       }
 
@@ -404,7 +421,15 @@ export class BookingsController_2024_04_15 {
 
     if (request.body.rescheduledBy && request.body.rescheduledBy !== request.body.responses.email) {
       const user = await this.usersRepository.findByEmail(request.body.rescheduledBy);
-      if (!user) {
+      // The address in the body is a claim. The request acts as that user only when its own
+      // credentials belong to that user.
+      const actingUserId = resolveReschedulingUserId({
+        rescheduledBy: request.body.rescheduledBy,
+        attendeeEmail: request.body.responses.email,
+        claimedUserId: user?.id,
+        authenticatedUserId: (await this.getOwner(request))?.id,
+      });
+      if (!user || !actingUserId) {
         return null;
       }
       return { id: user.id, uuid: user.uuid };
@@ -547,8 +572,10 @@ export class BookingsController_2024_04_15 {
       ...oAuthParams,
     });
     Object.assign(clone, { userId, userUuid, ...oAuthParams, platformBookingLocation });
+    // Server-only fields are dropped from what the client sent; `noEmail` and `creationSource` are then
+    // set here.
     clone.body = {
-      ...clone.body,
+      ...stripInternalBookingFields(clone.body),
       noEmail: oAuthParams === undefined ? false : !oAuthParams.arePlatformEmailsEnabled,
       creationSource: CreationSource.API_V2,
       metadata: {

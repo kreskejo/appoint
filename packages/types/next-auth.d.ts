@@ -78,5 +78,7 @@ declare module "next-auth/jwt" {
     orgAwareUsername?: PrismaUser["username"];
     organizationId?: number | null;
     locale?: string;
+    /** Epoch milliseconds of the sign-in that created this session. Absent in older tokens. */
+    signedInAt?: number;
   }
 }

@@ -1,5 +1,6 @@
 import { PrismaReadService } from "@/modules/prisma/prisma-read.service";
 import { PrismaWriteService } from "@/modules/prisma/prisma-write.service";
+import { isUsableSecret } from "@/modules/tokens/tokens.repository";
 import { Injectable } from "@nestjs/common";
 
 import type { PlatformOAuthClient, Prisma } from "@calcom/prisma/client";
@@ -26,7 +27,25 @@ export class OAuthClientRepository {
     });
   }
 
+  async getOAuthClientWithOrganization(clientId: string) {
+    return this.dbRead.prisma.platformOAuthClient.findUnique({
+      where: { id: clientId },
+      include: { organization: { select: { isOrganization: true, isPlatform: true } } },
+    });
+  }
+
+  async getOrganizationFlags(teamId: number) {
+    return this.dbRead.prisma.team.findUnique({
+      where: { id: teamId },
+      select: { isOrganization: true, isPlatform: true },
+    });
+  }
+
   async getOAuthClientWithAuthTokens(tokenId: string, clientId: string, clientSecret: string) {
+    // An `undefined` value would drop its condition from the query (see isUsableSecret).
+    if (!isUsableSecret(tokenId) || !isUsableSecret(clientId) || !isUsableSecret(clientSecret)) {
+      return null;
+    }
     return this.dbRead.prisma.platformOAuthClient.findUnique({
       where: {
         id: clientId,
@@ -55,6 +74,10 @@ export class OAuthClientRepository {
   }
 
   async getOAuthClientWithRefreshSecret(clientId: string, clientSecret: string, refreshToken: string) {
+    // Without this a request that leaves out the client secret found the client by its id alone.
+    if (!isUsableSecret(clientId) || !isUsableSecret(clientSecret) || !isUsableSecret(refreshToken)) {
+      return null;
+    }
     return this.dbRead.prisma.platformOAuthClient.findFirst({
       where: {
         id: clientId,
@@ -64,6 +87,7 @@ export class OAuthClientRepository {
         refreshToken: {
           where: {
             secret: refreshToken,
+            expiresAt: { gt: new Date() },
           },
         },
       },

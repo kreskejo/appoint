@@ -4,9 +4,17 @@ import { PrismaWriteService } from "@/modules/prisma/prisma-write.service";
 import { Injectable } from "@nestjs/common";
 import { Logger } from "@nestjs/common";
 import { DateTime } from "luxon";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "node:crypto";
 
 import type { PlatformAuthorizationToken } from "@calcom/prisma/client";
+
+/**
+ * Prisma leaves a condition out when its value is `undefined`. A lookup "by secret" would then return
+ * some row of the table, whoever it belongs to. Every lookup by a secret checks its argument with this.
+ */
+export function isUsableSecret(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
 
 @Injectable()
 export class TokensRepository {
@@ -144,6 +152,7 @@ export class TokensRepository {
   }
 
   async getAccessTokenExpiryDate(accessTokenSecret: string) {
+    if (!isUsableSecret(accessTokenSecret)) return undefined;
     const accessToken = await this.dbRead.prisma.accessToken.findFirst({
       where: {
         secret: accessTokenSecret,
@@ -156,9 +165,12 @@ export class TokensRepository {
   }
 
   async getAccessTokenOwnerId(accessTokenSecret: string) {
+    if (!isUsableSecret(accessTokenSecret)) return undefined;
     const accessToken = await this.dbRead.prisma.accessToken.findFirst({
       where: {
         secret: accessTokenSecret,
+        // An expired token no longer identifies anyone. Several callers use this lookup on its own.
+        expiresAt: { gt: new Date() },
       },
       select: {
         userId: true,
@@ -169,6 +181,9 @@ export class TokensRepository {
   }
 
   async refreshOAuthTokens(clientId: string, refreshTokenSecret: string, tokenUserId: number) {
+    if (!isUsableSecret(clientId) || !isUsableSecret(refreshTokenSecret)) {
+      throw new Error("TokensRepository - refreshOAuthTokens needs a client id and a refresh token.");
+    }
     const accessExpiry = DateTime.now().plus({ minute: 60 }).startOf("minute").toJSDate();
     const refreshExpiry = DateTime.now().plus({ year: 1 }).startOf("day").toJSDate();
 
@@ -213,6 +228,7 @@ export class TokensRepository {
   }
 
   async getAccessTokenClient(accessToken: string) {
+    if (!isUsableSecret(accessToken)) return undefined;
     const token = await this.dbRead.prisma.accessToken.findFirst({
       where: {
         secret: accessToken,

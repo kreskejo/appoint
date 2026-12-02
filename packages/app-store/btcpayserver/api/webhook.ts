@@ -63,18 +63,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       data.invoiceId,
       appConfig.type
     );
-    if (!payment) throw new HttpCode({ statusCode: 404, message: "Cal.diy: payment not found" });
+    if (!payment) throw new HttpCode({ statusCode: 404, message: "Appoint: payment not found" });
     if (payment.success) return res.status(200).send({ message: "Payment already registered" });
     const key = payment.booking?.user?.credentials?.[0].key;
-    if (!key) throw new HttpCode({ statusCode: 404, message: "Cal.diy: credentials not found" });
+    if (!key) throw new HttpCode({ statusCode: 404, message: "Appoint: credentials not found" });
 
     const parsedKey = btcpayCredentialKeysSchema.safeParse(key);
     if (!parsedKey.success)
-      throw new HttpCode({ statusCode: 400, message: "Cal.diy: Invalid BTCPay credentials" });
+      throw new HttpCode({ statusCode: 400, message: "Appoint: Invalid BTCPay credentials" });
 
     const { webhookSecret, storeId } = parsedKey.data;
+    // With an empty secret the signature could be computed by anyone
+    if (!webhookSecret) throw new HttpCode({ statusCode: 400, message: "Appoint: Invalid BTCPay credentials" });
     if (storeId !== data.storeId)
-      throw new HttpCode({ statusCode: 400, message: "Cal.diy: Store ID mismatch" });
+      throw new HttpCode({ statusCode: 400, message: "Appoint: Store ID mismatch" });
 
     const expectedSignature = signature.split("=")[1];
     const computedSignature = verifyBTCPaySignature(rawBody, expectedSignature, webhookSecret);

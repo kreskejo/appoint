@@ -1,3 +1,4 @@
+import { getPaymentCredentialWhere } from "@calcom/app-store/_utils/payments/getPaymentCredentialWhere";
 import { eventTypeAppMetadataOptionalSchema } from "@calcom/app-store/zod-utils";
 import { sendScheduledSeatsEmailsAndSMS } from "@calcom/emails/email-manager";
 import EventManager from "@calcom/features/bookings/lib/EventManager";
@@ -9,7 +10,7 @@ import prisma from "@calcom/prisma";
 import type { Prisma, PrismaClient } from "@calcom/prisma/client";
 import { BookingStatus } from "@calcom/prisma/enums";
 import { cloneDeep } from "lodash";
-import { uuid } from "short-uuid";
+import { v4 as uuid } from "uuid";
 import { findBookingQuery } from "../../handleNewBooking/findBookingQuery";
 import type { IEventTypePaymentCredentialType } from "../../handleNewBooking/types";
 import type { HandleSeatsResultBooking, NewSeatedBookingObject, SeatedBooking } from "../types";
@@ -50,6 +51,7 @@ export async function addSeatToBooking(input: AddSeatInput, prismaClient: Prisma
     const freshBooking = await tx.booking.findUnique({
       where: { uid: input.bookingUid },
       select: {
+        status: true,
         attendees: {
           select: {
             bookingSeat: {
@@ -62,6 +64,10 @@ export async function addSeatToBooking(input: AddSeatInput, prismaClient: Prisma
 
     if (!freshBooking) {
       throw new HttpError({ statusCode: 404, message: "Booking not found" });
+    }
+
+    if (freshBooking.status !== input.bookingStatus && freshBooking.status !== BookingStatus.ACCEPTED) {
+      throw new HttpError({ statusCode: 409, message: "Booking status changed" });
     }
 
     // Check seat availability with fresh data
@@ -101,7 +107,7 @@ export async function addSeatToBooking(input: AddSeatInput, prismaClient: Prisma
             },
           },
         },
-        ...(input.bookingStatus === BookingStatus.CANCELLED && {
+        ...(freshBooking.status === BookingStatus.CANCELLED && {
           status: BookingStatus.ACCEPTED,
         }),
       },
@@ -223,7 +229,12 @@ const createNewSeat = async (
   if (!Number.isNaN(paymentAppData.price) && paymentAppData.price > 0 && !!seatedBooking) {
     const credentialPaymentAppCategories = await prisma.credential.findMany({
       where: {
-        ...(paymentAppData.credentialId ? { id: paymentAppData.credentialId } : { userId: organizerUser.id }),
+        // A credential named by the event type has to belong to the organizer, the event type's owner or team
+        ...(await getPaymentCredentialWhere({
+          credentialId: paymentAppData.credentialId,
+          organizerUserId: organizerUser.id,
+          eventTypeId: eventType.id,
+        })),
         app: {
           categories: {
             hasSome: ["payment"],

@@ -101,8 +101,9 @@ const handlePayment = async ({
       switch (field.type) {
         case "number": {
           // Multiply the numeric value by the field's price
+          // The quantity comes from the booker: it may add to the price, never lower it.
           const parsedValue = Number((response.value ?? "").toString().trim());
-          const safeValue = Number.isFinite(parsedValue) ? parsedValue : 0;
+          const safeValue = Number.isFinite(parsedValue) && parsedValue > 0 ? parsedValue : 0;
           addonsPrice += safeValue * (typedInput.price || 0);
           break;
         }

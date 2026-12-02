@@ -75,7 +75,7 @@ const EventTypeAppCard: EventTypeAppCardComponent = function EventTypeAppCard({ 
   });
 
   // Used when creating events under leads or contacts under account
-  const CreateContactUnderAccount = () => {
+  const renderCreateContactUnderAccount = () => {
     return (
       <Section.SubSection>
         <Section.SubSectionHeader
@@ -180,12 +180,12 @@ const EventTypeAppCard: EventTypeAppCardComponent = function EventTypeAppCard({ 
                 />
               </Section.SubSectionHeader>
             </Section.SubSection>
-            <CreateContactUnderAccount />
+            {renderCreateContactUnderAccount()}
           </>
         ) : null}
         {createEventOnSelectedOption.value === SalesforceRecordEnum.ACCOUNT ? (
           <>
-            <CreateContactUnderAccount />
+            {renderCreateContactUnderAccount()}
             <Section.SubSection>
               <Section.SubSectionHeader
                 icon="user-plus"

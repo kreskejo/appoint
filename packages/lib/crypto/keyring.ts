@@ -125,25 +125,3 @@ export const decryptSecret = ({ envelope, aad }: { envelope: SecretEnvelopeV1; a
   return pt.toString("utf8");
 };
 
-export const decryptAndMaybeReencrypt = ({
-  aad,
-  envelope,
-}: {
-  envelope: SecretEnvelopeV1;
-  aad: AAD;
-}): { plaintext: string; updatedEnvelope: SecretEnvelopeV1 | null } => {
-  const plaintext = decryptSecret({ envelope, aad });
-
-  const currentKid = getCurrentKid(envelope.ring);
-  if (envelope.kid === currentKid) {
-    return { plaintext, updatedEnvelope: null };
-  }
-
-  const updatedEnvelope = encryptSecret({
-    ring: envelope.ring,
-    plaintext,
-    aad,
-  });
-
-  return { plaintext, updatedEnvelope };
-};

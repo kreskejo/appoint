@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import type { VariantProps } from "class-variance-authority";
 
 import type { inputStyles } from "./TextField";

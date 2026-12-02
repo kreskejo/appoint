@@ -28,7 +28,7 @@ afterAll(() => {
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   }
   // Clean up module mocks to avoid polluting other tests
-  vi.unmock("@calcom/embed-core/embed-iframe");
+  vi.doUnmock("@calcom/embed-core/embed-iframe");
 });
 
 afterEach(() => {

@@ -1,12 +1,18 @@
 import type { CreateBookingMeta, CreateRecurringBookingData } from "@calcom/features/bookings/lib/dto/types";
 import type { BookingResponse } from "@calcom/features/bookings/types";
+import { HttpError } from "@calcom/lib/http-error";
 import { type CreationSource, SchedulingType } from "@calcom/prisma/enums";
 import type { AppsStatus } from "@calcom/types/Calendar";
+import { v4 as uuidv4 } from "uuid";
 import type { IBookingService } from "../interfaces/IBookingService";
 import type { RegularBookingService } from "./RegularBookingService";
 export type BookingHandlerInput = {
   bookingData: CreateRecurringBookingData;
 } & CreateBookingMeta;
+
+// Far above what the recurrence settings of an event type produce (the event type's own maximum is
+// enforced per occurrence by the regular booking service).
+export const MAX_RECURRING_OCCURRENCES_PER_REQUEST = 100;
 
 export const handleNewRecurringBooking = async function (
   this: RecurringBookingService,
@@ -20,7 +26,28 @@ export const handleNewRecurringBooking = async function (
     creationSource: CreationSource;
   }
 ): Promise<BookingResponse[]> {
-  const data = input.bookingData;
+  if (!Array.isArray(input.bookingData) || input.bookingData.length === 0) {
+    throw new HttpError({ statusCode: 400, message: "A recurring booking needs at least one occurrence" });
+  }
+  if (input.bookingData.length > MAX_RECURRING_OCCURRENCES_PER_REQUEST) {
+    throw new HttpError({
+      statusCode: 400,
+      message: `A recurring booking can have at most ${MAX_RECURRING_OCCURRENCES_PER_REQUEST} occurrences`,
+    });
+  }
+  // A series is one event type booked several times. Mixed event types would let one request book
+  // arbitrary event types while only the first element is checked as "the first slot".
+  const seriesEventTypeId = input.bookingData[0].eventTypeId;
+  if (input.bookingData.some((occurrence) => occurrence.eventTypeId !== seriesEventTypeId)) {
+    throw new HttpError({
+      statusCode: 400,
+      message: "All occurrences of a recurring booking must belong to the same event type",
+    });
+  }
+  // The id that ties the series together is created here. A client-chosen id could be made to collide
+  // with the series of another booking, and series are confirmed, rejected and cancelled by this id.
+  const recurringEventId = uuidv4();
+  const data = input.bookingData.map((occurrence) => ({ ...occurrence, recurringEventId }));
   const { regularBookingService } = deps;
   const createdBookings: BookingResponse[] = [];
   const allRecurringDates: { start: string; end: string | undefined }[] = data.map((booking) => {
@@ -28,6 +55,9 @@ export const handleNewRecurringBooking = async function (
   });
   const appsStatus: AppsStatus[] | undefined = undefined;
 
+  // Only the first date decides whether the series can be booked: a series is still created when a later
+  // date is taken, and the host sorts that date out. This is the behaviour of recurring event types; the
+  // regular booking service refuses the recurring fields on any other event type.
   const numSlotsToCheckForAvailability = 1;
 
   let thirdPartyRecurringEventId = null;
@@ -46,6 +76,9 @@ export const handleNewRecurringBooking = async function (
     platformBookingUrl: input.platformBookingUrl,
     platformBookingLocation: input.platformBookingLocation,
     areCalendarEventsEnabled: input.areCalendarEventsEnabled,
+    skipAvailabilityCheck: input.skipAvailabilityCheck,
+    skipEventLimitsCheck: input.skipEventLimitsCheck,
+    allowUnlistedLocation: input.allowUnlistedLocation,
   };
 
   if (isRoundRobin) {
@@ -109,6 +142,8 @@ export const handleNewRecurringBooking = async function (
         hostname: input.hostname || "",
         forcedSlug: input.forcedSlug as string | undefined,
         ...handleBookingMeta,
+        // Slots after the first were checked together with the first one (see above).
+        skipAvailabilityCheck: handleBookingMeta.skipAvailabilityCheck || key > 0 || isRoundRobin,
       },
     });
 

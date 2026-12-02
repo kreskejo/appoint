@@ -71,11 +71,22 @@ declare global {
   }
 }
 
+declare module "vitest" {
+  // vitest's own interface for custom matchers; its type parameters have to be repeated to merge.
+  interface Matchers<R extends void | Promise<void> = void | Promise<void>, T = unknown> {
+    toHaveTimeSlots(expectedSlots: string[], date: { dateString: string; doExactMatch?: boolean }): R;
+    /**
+     * Explicitly checks if the date is disabled and fails if date is marked as OOO
+     */
+    toHaveDateDisabled(date: { dateString: string }): R;
+  }
+}
+
 expect.extend({
   toHaveTimeSlots(
     schedule: { slots: Record<string, Slot[]> },
     expectedSlots: string[],
-    { dateString, doExactMatch }: { dateString: string; doExactMatch: boolean }
+    { dateString, doExactMatch }: { dateString: string; doExactMatch?: boolean }
   ) {
     if (!schedule.slots[`${dateString}`]) {
       return {

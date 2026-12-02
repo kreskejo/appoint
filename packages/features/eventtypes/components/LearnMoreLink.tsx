@@ -2,16 +2,18 @@ import type { TFunction } from "i18next";
 import Link from "next/link";
 
 import ServerTrans from "@calcom/lib/components/ServerTrans";
-import { IS_CALCOM } from "@calcom/lib/constants";
+import { helpUrl } from "@calcom/lib/constants";
 
 type LearnMoreLinkProps = {
   t: TFunction;
   i18nKey: string;
+  /** Path below the help site, for example "event-types/offer-seats". */
   href: string;
 };
 
-export const LearnMoreLink = ({ t, i18nKey, href }: LearnMoreLinkProps) => {
-  if (!IS_CALCOM) {
+export const LearnMoreLink = ({ t, i18nKey, href: path }: LearnMoreLinkProps) => {
+  const href = helpUrl(path);
+  if (!href) {
     const text = t(i18nKey)
       .replace(/<0>[\s\S]*?<\/0>/g, "")
       .trim();

@@ -1,4 +1,3 @@
-import { SoapFaultDetails } from "ews-javascript-api";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 
@@ -6,6 +5,7 @@ import { symmetricEncrypt } from "@calcom/lib/crypto";
 import { emailSchema } from "@calcom/lib/emailSchema";
 import logger from "@calcom/lib/logger";
 import { defaultResponder } from "@calcom/lib/server/defaultResponder";
+import { logBlockedSSRFAttempt, validateUrlForSSRF } from "@calcom/lib/ssrfProtection";
 import prisma from "@calcom/prisma";
 
 import checkSession from "../../_utils/auth";
@@ -26,6 +26,12 @@ const formSchema = z
 export async function getHandler(req: NextApiRequest, res: NextApiResponse) {
   const session = checkSession(req);
   const body = formSchema.parse(req.body);
+  // The server connects to this URL with the given credentials, so it must pass the SSRF rules
+  const validation = await validateUrlForSSRF(body.url);
+  if (!validation.isValid) {
+    logBlockedSSRFAttempt(body.url, validation.error ?? "blocked", { source: "exchange" });
+    return res.status(400).json({ message: "This Exchange server URL is not allowed" });
+  }
   const encrypted = symmetricEncrypt(JSON.stringify(body), process.env.CALENDSO_ENCRYPTION_KEY || "");
   const data = {
     type: "exchange_calendar",
@@ -43,9 +49,8 @@ export async function getHandler(req: NextApiRequest, res: NextApiResponse) {
     await prisma.credential.create({ data });
   } catch (reason) {
     logger.info(reason);
-    if (reason instanceof SoapFaultDetails && reason.message != "") {
-      return res.status(500).json({ message: reason.message });
-    }
+    // One answer for every failure: the error text of the connection attempt (refused, reset,
+    // answered) would tell the caller which internal hosts and ports exist.
     return res.status(500).json({ message: "Could not add this exchange account" });
   }
 

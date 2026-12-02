@@ -3,7 +3,20 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fakeCurrentDocumentUrl, nextTick } from "../embed-iframe/__tests__/test-utils";
 
 
-describe("embed-iframe", async () => {
+// embed-iframe logs from timers and message handlers. A log line that arrives while the worker is
+// shutting down fails the whole run ("Closing rpc while onUserConsoleLog was pending"), so console
+// output is silenced for this file.
+const consoleSpies: Array<{ mockRestore: () => void }> = [];
+beforeEach(() => {
+  for (const method of ["log", "debug", "info", "warn"] as const) {
+    consoleSpies.push(vi.spyOn(console, method).mockImplementation(() => undefined));
+  }
+});
+afterEach(() => {
+  while (consoleSpies.length) consoleSpies.pop()?.mockRestore();
+});
+
+describe("embed-iframe", () => {
   let sdkActionManager: typeof import("../sdk-event").sdkActionManager;
   let embedStore: typeof import("../embed-iframe/lib/embedStore").embedStore
   let resetPageData: typeof import("../embed-iframe/lib/embedStore").resetPageData;
@@ -30,7 +43,7 @@ describe("embed-iframe", async () => {
     resetPageData();
   });
 
-  describe("embedStore.router.ensureQueryParamsInUrl", async () => {
+  describe("embedStore.router.ensureQueryParamsInUrl", () => {
     const originalHistory = window.history;
     const originalURL = window.URL;
     beforeEach(async () => {
@@ -54,7 +67,8 @@ describe("embed-iframe", async () => {
     afterEach(() => {
       vi.useRealTimers();
       // Cleanup
-      window.history = originalHistory;
+      // jsdom exposes history through a getter, so it is put back by definition, not by assignment.
+      Object.defineProperty(window, "history", { configurable: true, value: originalHistory });
       window.URL = originalURL;
       vi.resetAllMocks();
     });
@@ -145,7 +159,7 @@ describe("embed-iframe", async () => {
     });
   });
 
-  describe("getEmbedBookerState", async () => {
+  describe("getEmbedBookerState", () => {
     let getEmbedBookerState: typeof import("../embed-iframe").getEmbedBookerState;
     beforeEach(async () => {
       fakeCurrentDocumentUrl();
@@ -231,7 +245,7 @@ describe("embed-iframe", async () => {
     });
   });
 
-  describe("linkReady event handler", async () => {
+  describe("linkReady event handler", () => {
     const createTestEmbedState = (overrides?: {
       viewId?: number | null;
       bookerViewedHasFired?: boolean;

@@ -193,6 +193,27 @@ describe("Prisma error handling", () => {
     expect(result.cause).toBe(prismaError);
   });
 
+  test("should map Prisma P2002 unique-constraint violation to 409 Conflict", () => {
+    const prismaError = new Error("Unique constraint failed on the fields: (`uid`)") as any;
+    prismaError.code = "P2002";
+    prismaError.clientVersion = "5.0.0";
+    Object.setPrototypeOf(prismaError, Prisma.PrismaClientKnownRequestError.prototype);
+
+    const result = getServerErrorFromUnknown(prismaError);
+
+    expect(result.statusCode).toBe(409);
+  });
+
+  test("should map a redacted Prisma P2002 error (code preserved, not a Prisma instance) to 409", () => {
+    // Mirrors redactError's production output: a plain Error carrying only `.code`.
+    const redacted = new Error("An error occurred while querying the database.") as any;
+    redacted.code = "P2002";
+
+    const result = getServerErrorFromUnknown(redacted);
+
+    expect(result.statusCode).toBe(409);
+  });
+
   test("should handle other Prisma errors as 400", () => {
     const prismaError = new Error("Foreign key constraint failed") as any;
     prismaError.code = "P2003";

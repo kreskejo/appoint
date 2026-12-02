@@ -1,18 +1,14 @@
 {
   "extends": "@calcom/tsconfig/base.json",
   "compilerOptions": {
-    "module": "CommonJS",
+    "module": "ESNext",
     "target": "ES2021",
     "jsx": "react-jsx",
     "resolveJsonModule": true,
     "types": ["jest"],
     "outDir": "./dist",
     "emitDecoratorMetadata": true,
-    "experimentalDecorators": true,
-    "baseUrl": ".",
-    "paths": {
-      "@calcom/i18n/server": ["../../i18n/server.ts"]
-    }
+    "experimentalDecorators": true
   },
   "include": [".", "../../types/*.d.ts"],
   "exclude": [

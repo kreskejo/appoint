@@ -6,7 +6,6 @@ import { transformScheduleToAvailabilityForAtom } from "@calcom/lib/schedules/tr
 import type { PrismaClient } from "@calcom/prisma";
 import { z } from "zod";
 import type { UserFromSession } from "@calcom/features/auth/lib/userFromSessionUtils";
-import { ScheduleRepository } from "../repositories/ScheduleRepository";
 
 export const ZUpdateInputSchema = z.object({
   scheduleId: z.number(),
@@ -46,25 +45,13 @@ export class ScheduleService {
   constructor(private prisma: PrismaClient) {}
 
   async update({ input, user }: IUpdateScheduleOptions) {
-    const availability = input.schedule
-      ? getAvailabilityFromSchedule(input.schedule)
-      : (input.dateOverrides || []).map((dateOverride) => ({
-          startTime: dateOverride.start,
-          endTime: dateOverride.end,
-          date: dateOverride.start,
-          days: [],
-        }));
-
-    // Not able to update the schedule with userId where clause, so fetch schedule separately and then validate
-    // Bug: https://github.com/prisma/prisma/issues/7290
     const userSchedule = await this.prisma.schedule.findUnique({
       where: {
         id: input.scheduleId,
       },
       select: {
         userId: true,
-        name: true,
-        id: true,
+        user: { select: { defaultScheduleId: true, timeZone: true } },
       },
     });
 
@@ -90,78 +77,64 @@ export class ScheduleService {
       }
     }
 
-    let updatedUser;
-    if (input.isDefault) {
-      const scheduleRepo = new ScheduleRepository(this.prisma);
-
-      const setupDefault = await scheduleRepo.setupDefaultSchedule(user.id, input.scheduleId);
-      updatedUser = setupDefault;
-    }
-
-    if (!input.name) {
-      // TODO: Improve
-      // We don't want to pass the full schedule for just a set as default update
-      // but in the current logic, this wipes the existing availability.
-      // Return early to prevent this from happening.
-      return {
-        schedule: userSchedule,
-        isDefault: updatedUser
-          ? updatedUser.defaultScheduleId === input.scheduleId
-          : user.defaultScheduleId === input.scheduleId,
-      };
-    }
-
-    const schedule = await this.prisma.schedule.update({
-      where: {
-        id: input.scheduleId,
-      },
-      data: {
-        timeZone: input.timeZone,
-        name: input.name,
-        availability: {
-          deleteMany: {
-            scheduleId: {
-              equals: input.scheduleId,
+    const weekly = input.schedule && getAvailabilityFromSchedule(input.schedule);
+    const overrides = input.dateOverrides?.map(({ start, end }) => ({
+      date: start,
+      startTime: start,
+      endTime: end,
+    }));
+    const schedule = await this.prisma.$transaction(async (tx) => {
+      // A nested availability-only update need not write the schedule row itself.
+      // Serialize the delete/create pair with other replacements of the same group.
+      await tx.$queryRaw`SELECT id FROM "Schedule" WHERE id = ${input.scheduleId} AND "userId" = ${userSchedule.userId} FOR UPDATE`;
+      return tx.schedule.update({
+        where: {
+          id: input.scheduleId,
+          userId: userSchedule.userId,
+        },
+        data: {
+          timeZone: input.timeZone,
+          name: input.name,
+          ...(input.isDefault && { user: { update: { defaultScheduleId: input.scheduleId } } }),
+          ...(weekly || overrides
+            ? {
+                availability: {
+                  deleteMany: [
+                    ...(weekly ? [{ date: null }] : []),
+                    ...(overrides ? [{ date: { not: null } }] : []),
+                  ],
+                  createMany: { data: [...(weekly ?? []), ...(overrides ?? [])] },
+                },
+              }
+            : {}),
+        },
+        select: {
+          id: true,
+          userId: true,
+          name: true,
+          availability: true,
+          timeZone: true,
+          user: { select: { defaultScheduleId: true } },
+          eventType: {
+            select: {
+              id: true,
+              eventName: true,
             },
           },
-          createMany: {
-            data: [
-              ...availability,
-              ...(input.dateOverrides || []).map((override) => ({
-                date: override.start,
-                startTime: override.start,
-                endTime: override.end,
-              })),
-            ],
-          },
         },
-      },
-      select: {
-        id: true,
-        userId: true,
-        name: true,
-        availability: true,
-        timeZone: true,
-        eventType: {
-          select: {
-            id: true,
-            eventName: true,
-          },
-        },
-      },
+      });
     });
 
-    const userAvailability = transformScheduleToAvailabilityForAtom(schedule);
+    const { user: owner, ...updatedSchedule } = schedule;
+    const userAvailability = transformScheduleToAvailabilityForAtom(updatedSchedule);
 
     return {
-      schedule,
+      schedule: updatedSchedule,
       availability: userAvailability,
-      timeZone: schedule.timeZone || user.timeZone,
-      isDefault: updatedUser
-        ? updatedUser.defaultScheduleId === schedule.id
-        : user.defaultScheduleId === schedule.id,
-      prevDefaultId: user.defaultScheduleId,
-      currentDefaultId: updatedUser ? updatedUser.defaultScheduleId : user.defaultScheduleId,
+      timeZone: schedule.timeZone || userSchedule.user.timeZone,
+      isDefault: owner.defaultScheduleId === schedule.id,
+      prevDefaultId: userSchedule.user.defaultScheduleId,
+      currentDefaultId: owner.defaultScheduleId,
     };
   }
 }

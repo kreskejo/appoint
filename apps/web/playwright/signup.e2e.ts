@@ -1,5 +1,4 @@
-import { randomBytes } from "node:crypto";
-import process from "node:process";
+
 import { APP_NAME, IS_MAILHOG_ENABLED } from "@calcom/lib/constants";
 import prisma from "@calcom/prisma";
 import type { Page } from "@playwright/test";
@@ -13,7 +12,7 @@ test.describe.configure({ mode: "parallel" });
 const preventFlakyTest = async (page: Page) => {
   await expect(page.locator("text=Create your account")).toBeVisible();
 };
-test.describe("Signup Main Page Test", async () => {
+test.describe("Signup Main Page Test", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/signup");
     await preventFlakyTest(page);
@@ -39,7 +38,7 @@ test.describe("Signup Main Page Test", async () => {
 
 });
 
-test.describe("Email Signup Flow Test", async () => {
+test.describe("Email Signup Flow Test", () => {
   test.beforeEach(async ({ features }) => {
     features.reset(); // This resets to the initial state not an empt yarray
   });

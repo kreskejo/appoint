@@ -13,14 +13,17 @@ const PaymentDataSchema = z.object({
 });
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  // This is the address HitPay sends the payer's browser back to. Its parameters are not signed and
+  // anyone can open it, so it only redirects. The booking changes when the signed webhook arrives.
   const { reference, status } = req.query;
-  if (!reference) {
+  if (!reference || typeof reference !== "string") {
     throw new HttpCode({ statusCode: 204, message: "Reference not found" });
   }
 
   const payment = await prisma.payment.findFirst({
     where: {
-      externalId: reference as string,
+      externalId: reference,
+      appId: "hitpay",
     },
     select: {
       id: true,
@@ -53,6 +56,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     throw new HttpCode({ statusCode: 204, message: "Payment not found" });
   }
 
+  if (!payment.booking?.eventType?.teamId && !payment.booking?.userId) {
+    throw new HttpCode({ statusCode: 204, message: "Credential not found" });
+  }
+
   const credential = await prisma.credential.findFirst({
     where: {
       type: "hitpay_payment",
@@ -72,14 +79,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (status !== "completed") {
-    await prisma.booking.update({
-      where: {
-        id: payment.bookingId,
-      },
-      data: {
-        status: "CANCELLED",
-      },
-    });
     const url = `/${payment.booking.user.username}/${payment.booking.eventType.slug}`;
     return res.redirect(url);
   }

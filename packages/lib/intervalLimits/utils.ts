@@ -2,8 +2,6 @@ import type { Dayjs } from "@calcom/dayjs";
 import dayjs from "@calcom/dayjs";
 import type { EventBusyDetails } from "@calcom/types/Calendar";
 
-import type { IntervalLimitUnit } from "./intervalLimitSchema";
-
 /**
  * Extracts date parameters from a booking and period
  * @param booking The booking to extract date parameters from
@@ -55,20 +53,3 @@ export function isBookingWithinPeriod(
   return !(bookingDay < periodStartDay || bookingDay > periodEndDay);
 }
 
-/**
- * Gets unit from a busy time's start and end dates
- * @param start The start date
- * @param end The end date
- * @returns The appropriate interval limit unit
- */
-export function getUnitFromBusyTime(start: Dayjs, end: Dayjs): IntervalLimitUnit {
-  if (end.diff(start, "year") >= 1) {
-    return "year";
-  } else if (end.diff(start, "month") >= 1) {
-    return "month";
-  } else if (end.diff(start, "week") >= 1) {
-    return "week";
-  } else {
-    return "day";
-  }
-}

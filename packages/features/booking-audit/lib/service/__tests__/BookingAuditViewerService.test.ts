@@ -531,7 +531,7 @@ describe("BookingAuditViewerService - Integration Tests", () => {
         });
       });
 
-      it("should show 'Cal.diy' for SYSTEM actor", async () => {
+      it("should show 'Appoint' for SYSTEM actor", async () => {
         createMockAuditLog("booking-uid-123", {
           actorType: "SYSTEM",
           actorUserUuid: null,
@@ -556,7 +556,7 @@ describe("BookingAuditViewerService - Integration Tests", () => {
 
         expect(result.auditLogs[0].actor).toMatchObject({
           type: "SYSTEM",
-          displayName: "Cal.diy",
+          displayName: "Appoint",
           displayEmail: null,
           displayAvatar: null,
         });
@@ -1206,7 +1206,7 @@ describe("BookingAuditViewerService - Integration Tests", () => {
 
         expect(result.auditLogs[2].id).toBe("another-successful-log");
         expect(result.auditLogs[2].hasError).toBeUndefined();
-        expect(result.auditLogs[2].actor.displayName).toBe("Cal.diy");
+        expect(result.auditLogs[2].actor.displayName).toBe("Appoint");
       });
 
       it("should log error message when enrichment fails", async () => {

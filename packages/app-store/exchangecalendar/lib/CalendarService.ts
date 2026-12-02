@@ -40,6 +40,11 @@ import type {
 import type { CredentialPayload } from "@calcom/types/Credential";
 
 import { ExchangeAuthentication } from "../enums";
+import {
+  assertExchangeUrlAllowed,
+  getGuardedEwsRequestOptions,
+  SsrfSafeEwsXhrApi,
+} from "../../_utils/ssrfSafeEwsXhrApi";
 
 class ExchangeCalendarService implements Calendar {
   private integrationName = "";
@@ -197,13 +202,21 @@ class ExchangeCalendarService implements Calendar {
   private async getExchangeService(): Promise<ExchangeService> {
     const service: ExchangeService = new ExchangeService(this.payload.exchangeVersion);
     service.Credentials = new WebCredentials(this.payload.username, this.payload.password);
+    // The URL was typed in by the user: refuse internal targets, and send through a client that
+    // checks the address it connects to and has a timeout.
+    assertExchangeUrlAllowed(this.payload.url);
     service.Url = new Uri(this.payload.url);
     if (this.payload.authenticationMethod === ExchangeAuthentication.NTLM) {
       const { XhrApi } = await import("@ewsjs/xhr");
-      const xhr = new XhrApi({
-        rejectUnauthorized: false,
-      }).useNtlmAuthentication(this.payload.username, this.payload.password);
+      // The options object is merged into every request of this client (see getGuardedEwsRequestOptions)
+      const xhrOptions = { rejectUnauthorized: false, ...getGuardedEwsRequestOptions() };
+      const xhr = new XhrApi(xhrOptions as never).useNtlmAuthentication(
+        this.payload.username,
+        this.payload.password
+      );
       service.XHRApi = xhr;
+    } else {
+      service.XHRApi = new SsrfSafeEwsXhrApi() as unknown as ExchangeService["XHRApi"];
     }
     return service;
   }

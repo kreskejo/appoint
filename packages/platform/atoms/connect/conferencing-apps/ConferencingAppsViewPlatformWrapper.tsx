@@ -215,7 +215,7 @@ export const ConferencingAppsViewPlatformWrapper = ({
     teamId,
   });
 
-  const AddConferencingButtonPlatform = ({
+  const renderAddConferencingButtonPlatform = ({
     installedApps,
     buttonClassName,
     dropdownClassName,
@@ -275,11 +275,11 @@ export const ConferencingAppsViewPlatformWrapper = ({
         title={t("conferencing")}
         description={t("conferencing_description")}
         CTA={
-          <AddConferencingButtonPlatform
-            installedApps={installedIntegrationsQuery.data?.items}
-            buttonClassName={customClassNames?.addButtonClassName}
-            dropdownClassName={customClassNames?.addDropdownClassName}
-          />
+          renderAddConferencingButtonPlatform({
+            installedApps: installedIntegrationsQuery.data?.items,
+            buttonClassName: customClassNames?.addButtonClassName,
+            dropdownClassName: customClassNames?.addDropdownClassName,
+          })
         }
         borderInShellHeader={true}>
         <>
@@ -302,11 +302,11 @@ export const ConferencingAppsViewPlatformWrapper = ({
                 })}
                 description={t("no_category_apps_description_conferencing")}
                 buttonRaw={
-                  <AddConferencingButtonPlatform
-                    installedApps={installedIntegrationsQuery.data?.items}
-                    buttonClassName={customClassNames?.addButtonClassName}
-                    dropdownClassName={customClassNames?.addDropdownClassName}
-                  />
+                  renderAddConferencingButtonPlatform({
+                    installedApps: installedIntegrationsQuery.data?.items,
+                    buttonClassName: customClassNames?.addButtonClassName,
+                    dropdownClassName: customClassNames?.addDropdownClassName,
+                  })
                 }
                 className={customClassNames?.emptyScreenClassName}
                 iconWrapperClassName={customClassNames?.emptyScreenIconWrapperClassName}

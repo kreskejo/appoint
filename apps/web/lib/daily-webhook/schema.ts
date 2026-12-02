@@ -52,8 +52,6 @@ export const batchProcessorJobFinishedSchema = commonSchema.extend({
     .passthrough(),
 });
 
-export type TBatchProcessorJobFinished = z.infer<typeof batchProcessorJobFinishedSchema>;
-
 export const downloadLinkSchema = z.object({
   download_link: z.string(),
 });

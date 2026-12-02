@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@calcom/prisma/client";
 import { WatchlistAction, WatchlistSource, WatchlistType } from "@calcom/prisma/enums";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { type DeepMockProxy, mockDeep, mockReset } from "vitest-mock-extended";
 import { GlobalWatchlistRepository } from "./GlobalWatchlistRepository";
 

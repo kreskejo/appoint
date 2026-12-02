@@ -26,17 +26,20 @@ describe("Tests for DatePicker Component", () => {
 
   test("Should handle date selection correctly", async () => {
     const testDate = new Date("2024-02-20");
-    const { getByTestId, getAllByRole } = render(<DatePicker date={testDate} onDatesChange={onChangeMock} />);
+    // Without a minimum the picker starts today and would not show the month of the test date.
+    const { getByTestId, getAllByRole } = render(
+      <DatePicker date={testDate} minDate={null} onDatesChange={onChangeMock} />
+    );
 
     const dateButton = getByTestId("pick-date");
     fireEvent.click(dateButton);
-    const gridCells = getAllByRole("gridcell");
-    const selectedDate = gridCells.find((cell) => {
-      return cell.getAttribute("tabindex") === "0";
-    });
+    const selectedCell = getAllByRole("gridcell").find((cell) => cell.getAttribute("aria-selected") === "true");
 
-    expect(selectedDate).toBeTruthy();
-    await expect(selectedDate).not.toHaveClass("opacity-50");
+    expect(selectedCell).toBeTruthy();
+    expect(selectedCell).toHaveAttribute("data-day", "2024-02-20");
+    expect(selectedCell).not.toHaveAttribute("data-disabled");
+    // The selected day is the one the keyboard reaches.
+    expect(selectedCell?.querySelector('button[name="day"]')).toHaveAttribute("tabindex", "0");
   });
   test("Should respect minDate prop", async () => {
     const testDate = new Date("2024-02-20");
@@ -48,9 +51,15 @@ describe("Tests for DatePicker Component", () => {
     const dateButton = getByTestId("pick-date");
     fireEvent.click(dateButton);
 
-    const disabledDates = getAllByRole("gridcell").filter((cell) => cell.classList.contains("opacity-50"));
+    const cells = getAllByRole("gridcell");
+    const disabledDates = cells.filter((cell) => cell.getAttribute("data-disabled") === "true");
     expect(disabledDates.length).toBeGreaterThan(0);
-    await expect(disabledDates[0]).toHaveAttribute("disabled");
+    // Exactly the days before the minimum are disabled, the minimum itself is not.
+    const dayOf = (iso: string) => cells.find((cell) => cell.getAttribute("data-day") === iso);
+    expect(dayOf("2024-02-18")?.querySelector('button[name="day"]')).toHaveAttribute("disabled");
+    expect(dayOf("2024-02-19")?.querySelector('button[name="day"]')).not.toHaveAttribute("disabled");
+    expect(dayOf("2024-02-18")).toHaveAttribute("data-disabled", "true");
+    expect(dayOf("2024-02-19")).not.toHaveAttribute("data-disabled");
   });
 
   test("Should respect disabled prop", () => {

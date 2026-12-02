@@ -1,3 +1,4 @@
+// Canonical implementation — also duplicated in packages/prisma/zod-utils.ts (keep in sync)
 export function isPasswordValid(password: string): boolean;
 export function isPasswordValid(
   password: string,
@@ -13,8 +14,9 @@ export function isPasswordValid(password: string, breakdown?: boolean, strict?: 
   if (password.length >= 7 && (!strict || password.length > 14)) min = true;
   if (strict && password.length > 14) admin_min = true;
   if (password.match(/\d/)) num = true;
-  if (password.match(/[a-z]/)) low = true;
-  if (password.match(/[A-Z]/)) cap = true;
+  // Built with the RegExp constructor: the shared tsconfig targets es5, which rejects a literal `u` flag.
+  if (new RegExp("\\p{Ll}", "u").test(password)) low = true;
+  if (new RegExp("\\p{Lu}", "u").test(password)) cap = true;
 
   if (!breakdown) return cap && low && num && min && (strict ? admin_min : true);
 

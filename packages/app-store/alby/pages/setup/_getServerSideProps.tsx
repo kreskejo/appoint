@@ -9,7 +9,6 @@ export interface IAlbySetupProps {
   email: string | null;
   lightningAddress: string | null;
   clientId: string;
-  clientSecret: string;
 }
 
 export const getServerSideProps = async (ctx: GetServerSidePropsContext) => {
@@ -33,13 +32,14 @@ export const getServerSideProps = async (ctx: GetServerSidePropsContext) => {
     },
   });
 
-  const { client_id: clientId, client_secret: clientSecret } = await getAlbyKeys();
+  // Page props are sent to the browser of every signed-in user: the instance's client secret is not
+  // among them. The browser connects with the public client id and PKCE.
+  const { client_id: clientId } = await getAlbyKeys();
 
   const props: IAlbySetupProps = {
     email: null,
     lightningAddress: null,
     clientId,
-    clientSecret,
   };
   if (credentials?.key) {
     const { account_lightning_address, account_email } = credentials.key as {

@@ -1,15 +1,5 @@
 import type { UnitTypeLongPlural } from "dayjs";
-import type { TFunction } from "i18next";
-import type {
-  AnyZodObject,
-  objectInputType,
-  objectOutputType,
-  ZodNullableDef,
-  ZodOptionalDef,
-  ZodRawShape,
-  ZodTypeAny,
-} from "zod";
-import z, { ZodNullable, ZodObject, ZodOptional } from "zod";
+import z from "zod";
 import type { Prisma } from "./client";
 import { EventTypeCustomInputType } from "./enums";
 
@@ -37,6 +27,8 @@ const getValidRhfFieldName = (fieldName: string) => {
   return fieldName.replace(/[^a-zA-Z0-9-_]/g, "-");
 };
 
+// Duplicated from packages/lib/auth/isPasswordValid.ts — keep in sync
+// Cannot import directly due to circular dependency (lib -> prisma -> lib)
 function isPasswordValid(password: string): boolean;
 function isPasswordValid(
   password: string,
@@ -52,8 +44,9 @@ function isPasswordValid(password: string, breakdown?: boolean, strict?: boolean
   if (password.length >= 7 && (!strict || password.length > 14)) min = true;
   if (strict && password.length > 14) admin_min = true;
   if (password.match(/\d/)) num = true;
-  if (password.match(/[a-z]/)) low = true;
-  if (password.match(/[A-Z]/)) cap = true;
+  // Built with the RegExp constructor: the shared tsconfig targets es5, which rejects a literal `u` flag.
+  if (new RegExp("\\p{Ll}", "u").test(password)) low = true;
+  if (new RegExp("\\p{Lu}", "u").test(password)) cap = true;
 
   if (!breakdown) return cap && low && num && min && (strict ? admin_min : true);
 
@@ -68,7 +61,7 @@ export type IntervalLimitUnit = "day" | "week" | "month" | "year";
 export type IntervalLimit = Partial<Record<`PER_${Uppercase<IntervalLimitUnit>}`, number | undefined>>;
 export type IntervalLimitKey = keyof IntervalLimit;
 
-export const intervalLimitsType: z.Schema<IntervalLimit | null> = z
+export const intervalLimitsType: z.Schema<IntervalLimit | null, IntervalLimit | null> = z
   .object({
     PER_DAY: z.number().optional(),
     PER_WEEK: z.number().optional(),
@@ -113,26 +106,6 @@ export const bookerLayouts = z
   })
   .nullable();
 
-export const orgOnboardingInvitedMembersSchema = z.array(
-  z.object({
-    email: z.string().email(),
-    name: z.string().optional(),
-    teamId: z.number().optional(),
-    teamName: z.string().optional(),
-    role: z.enum(["MEMBER", "ADMIN"]).optional().default("MEMBER"),
-  })
-);
-
-export const orgOnboardingTeamsSchema = z.array(
-  z.object({
-    id: z.number(),
-    name: z.string(),
-    isBeingMigrated: z.boolean(),
-    // "slug" is null for new teams
-    slug: z.string().nullable(),
-  })
-);
-
 export const defaultBookerLayoutSettings = {
   defaultLayout: BookerLayouts.MONTH_VIEW,
   // if the user has no explicit layouts set (not in user profile and not in event settings), all layouts are enabled.
@@ -141,7 +114,7 @@ export const defaultBookerLayoutSettings = {
 
 export type BookerLayoutSettings = z.infer<typeof bookerLayouts>;
 
-export const RequiresConfirmationThresholdUnits: z.ZodType<UnitTypeLongPlural> = z.enum(["hours", "minutes"]);
+export const RequiresConfirmationThresholdUnits: z.ZodType<UnitTypeLongPlural, UnitTypeLongPlural> = z.enum(["hours", "minutes"]);
 
 const _eventTypeMetaDataSchemaWithoutApps = z.object({
   smartContractAddress: z.string().optional(),
@@ -242,20 +215,6 @@ export const recurringEventType = z
   })
   .nullable();
 
-// dayjs iso parsing is very buggy - cant use :( - turns ISO string into Date object
-export const iso8601 = z.string().transform((val, ctx) => {
-  const time = Date.parse(val);
-  if (!time) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: "Invalid ISO Date",
-    });
-  }
-  const d = new Date();
-  d.setTime(time);
-  return d;
-});
-
 export const eventTypeColor = z
   .object({
     lightEventTypeColor: z.string(),
@@ -263,12 +222,8 @@ export const eventTypeColor = z
   })
   .nullable();
 
-export type IntervalLimitsType = IntervalLimit | null;
-
 // Re-exported from @calcom/lib/zod/eventType for backwards compatibility
 export { eventTypeSlug } from "@calcom/lib/zod/eventType";
-
-export const stringToDate = z.string().transform((a) => new Date(a));
 
 export const stringOrNumber = z.union([
   z.string().transform((v, ctx) => {
@@ -282,18 +237,6 @@ export const stringOrNumber = z.union([
     return parsed;
   }),
   z.number().int(),
-]);
-
-export const requiredCustomInputSchema = z.union([
-  // string must be given & nonempty
-  z
-    .string()
-    .trim()
-    .min(1),
-  // boolean must be true if set.
-  z
-    .boolean()
-    .refine((v) => v === true),
 ]);
 
 const PlatformClientParamsSchema = z.object({
@@ -372,7 +315,7 @@ export const createdEventSchema = z
   .passthrough();
 
 const schemaDefaultConferencingApp = z.object({
-  appSlug: z.string().default("daily-video").optional(),
+  appSlug: z.string().optional(),
   appLink: z.string().optional(),
 });
 
@@ -402,15 +345,6 @@ export const userMetadata = z
 
 export type DefaultConferencingApp = z.infer<typeof schemaDefaultConferencingApp>;
 
-export const orgSettingsSchema = z
-  .object({
-    isOrganizationVerified: z.boolean().optional(),
-    isOrganizationConfigured: z.boolean().optional(),
-    isAdminReviewed: z.boolean().optional(),
-    orgAutoAcceptEmail: z.string().optional(),
-    isAdminAPIEnabled: z.boolean().optional(),
-  })
-  .nullable();
 export type userMetadataType = z.infer<typeof userMetadata>;
 
 export enum BillingPeriod {
@@ -439,30 +373,12 @@ const baseTeamMetadataSchema = z.object({
 
 export const teamMetadataSchema = baseTeamMetadataSchema.partial().nullable();
 
-export const teamMetadataStrictSchema = baseTeamMetadataSchema
-  .extend({
-    subscriptionId: z
-      .string()
-      .refine((val) => val.startsWith("sub_"), {
-        message: "subscriptionId must start with 'sub_'",
-      })
-      .nullable(),
-    subscriptionItemId: z
-      .string()
-      .refine((val) => val.startsWith("si_"), {
-        message: "subscriptionItemId must start with 'si_'",
-      })
-      .nullable(),
-  })
-  .partial()
-  .nullable();
-
 export const bookingMetadataSchema = z
   .object({
     videoCallUrl: z.string().optional(),
     platformClientId: z.string().optional(),
   })
-  .and(z.record(z.string()))
+  .and(z.record(z.string(), z.string()))
   .nullable()
   .describe("BookingMetadata");
 
@@ -500,8 +416,6 @@ export const recordingItemSchema = z
 
 export const recordingItemsSchema = z.array(recordingItemSchema);
 
-export type RecordingItemSchema = z.infer<typeof recordingItemSchema>;
-
 export const getRecordingsResponseSchema = z.union([
   z.object({
     total_count: z.number(),
@@ -527,60 +441,6 @@ export const successRedirectUrl = z
       .regex(/^http(s)?:\/\/.*/),
   ])
   .optional();
-
-export const DeploymentTheme = z
-  .object({
-    brand: z.string().default("#292929"),
-    textBrand: z.string().default("#ffffff"),
-    darkBrand: z.string().default("#fafafa"),
-    textDarkBrand: z.string().default("#292929"),
-    bookingHighlight: z.string().default("#10B981"),
-    bookingLightest: z.string().default("#E1E1E1"),
-    bookingLighter: z.string().default("#ACACAC"),
-    bookingLight: z.string().default("#888888"),
-    bookingMedian: z.string().default("#494949"),
-    bookingDark: z.string().default("#313131"),
-    bookingDarker: z.string().default("#292929"),
-    fontName: z.string().default("Cal Sans"),
-    fontSrc: z.string().default("https://cal.com/cal.ttf"),
-  })
-  .optional();
-
-export type ZodDenullish<T extends ZodTypeAny> = T extends ZodNullable<infer U> | ZodOptional<infer U>
-  ? ZodDenullish<U>
-  : T;
-
-export type ZodDenullishShape<T extends ZodRawShape> = {
-  [k in keyof T]: ZodDenullish<T[k]>;
-};
-
-export const denullish = <T extends ZodTypeAny>(schema: T): ZodDenullish<T> =>
-  (schema instanceof ZodNullable || schema instanceof ZodOptional
-    ? denullish((schema._def as ZodNullableDef | ZodOptionalDef).innerType)
-    : schema) as ZodDenullish<T>;
-
-type UnknownKeysParam = "passthrough" | "strict" | "strip";
-
-/**
- * @see https://github.com/3x071c/lsg-remix/blob/e2a9592ba3ec5103556f2cf307c32f08aeaee32d/app/lib/util/zod.ts
- */
-export function denullishShape<
-  T extends ZodRawShape,
-  UnknownKeys extends UnknownKeysParam = "strip",
-  Catchall extends ZodTypeAny = ZodTypeAny,
-  Output = objectOutputType<T, Catchall>,
-  Input = objectInputType<T, Catchall>,
->(
-  obj: ZodObject<T, UnknownKeys, Catchall, Output, Input>
-): ZodObject<ZodDenullishShape<T>, UnknownKeys, Catchall> {
-  const a = entries(obj.shape).map(([field, schema]) => [field, denullish(schema)] as const) as {
-    [K in keyof T]: [K, ZodDenullish<T[K]>];
-  }[keyof T][];
-  return new ZodObject({
-    ...obj._def,
-    shape: () => fromEntries(a) as unknown as ZodDenullishShape<T>, // TODO: Safely assert type
-  });
-}
 
 /**
  * Like Object.entries, but with actually useful typings
@@ -633,35 +493,6 @@ export const getAccessLinkResponseSchema = z.object({
 });
 
 export type GetAccessLinkResponseSchema = z.infer<typeof getAccessLinkResponseSchema>;
-
-/** Facilitates converting values from Select inputs to plain ones before submitting */
-export const optionToValueSchema = <T extends z.ZodTypeAny>(valueSchema: T) =>
-  z
-    .object({
-      label: z.string(),
-      value: valueSchema,
-    })
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    .transform((foo) => (foo as any).value as z.infer<T>);
-
-/**
- * Allows parsing without losing original data inference.
- * @url https://github.com/colinhacks/zod/discussions/1655#discussioncomment-4367368
- */
-export const getParserWithGeneric =
-  <T extends AnyZodObject>(valueSchema: T) =>
-  <Data>(data: Data) => {
-    type Output = z.infer<T>;
-    type SimpleFormValues = string | number | null | undefined;
-    return valueSchema.parse(data) as {
-      // TODO: Invesitage why this broke on zod 3.22.2 upgrade
-      [key in keyof Data]: Data[key] extends SimpleFormValues ? Data[key] : Output[key];
-    };
-  };
-export const sendDailyVideoRecordingEmailsSchema = z.object({
-  recordingId: z.string(),
-  bookingUID: z.string(),
-});
 
 export const downloadLinkSchema = z.object({
   download_link: z.string(),
@@ -748,82 +579,6 @@ export const unlockedManagedEventTypeProps = {
   destinationCalendar: allManagedEventTypeProps.destinationCalendar,
 };
 
-// Zod-compatible version of allManagedEventTypeProps that only includes scalar fields
-// (excludes Prisma relation fields like children, users, webhooks, availability, etc.)
-// This is used with EventTypeSchema.pick() which requires exact key matching
-// IMPORTANT: This must match the scalar fields in allManagedEventTypeProps exactly
-export const allManagedEventTypePropsForZod = {
-  title: true,
-  description: true,
-  interfaceLanguage: true,
-  isInstantEvent: true,
-  instantMeetingParameters: true,
-  instantMeetingExpiryTimeOffsetInSeconds: true,
-  currency: true,
-  periodDays: true,
-  position: true,
-  price: true,
-  slug: true,
-  length: true,
-  offsetStart: true,
-  locations: true,
-  hidden: true,
-  recurringEvent: true,
-  minimumRescheduleNotice: true,
-  disableGuests: true,
-  disableCancelling: true,
-  disableRescheduling: true,
-  requiresCancellationReason: true,
-  allowReschedulingCancelledBookings: true,
-  requiresConfirmation: true,
-  canSendCalVideoTranscriptionEmails: true,
-  requiresConfirmationForFreeEmail: true,
-  requiresConfirmationWillBlockSlot: true,
-  eventName: true,
-  metadata: true,
-  hideCalendarNotes: true,
-  hideCalendarEventDetails: true,
-  minimumBookingNotice: true,
-  beforeEventBuffer: true,
-  afterEventBuffer: true,
-  successRedirectUrl: true,
-  seatsPerTimeSlot: true,
-  seatsShowAttendees: true,
-  seatsShowAvailabilityCount: true,
-  forwardParamsSuccessRedirect: true,
-  periodType: true,
-  periodStartDate: true,
-  periodEndDate: true,
-  periodCountCalendarDays: true,
-  bookingLimits: true,
-  onlyShowFirstAvailableSlot: true,
-  showOptimizedSlots: true,
-  slotInterval: true,
-  scheduleId: true,
-  bookingFields: true,
-  durationLimits: true,
-  maxActiveBookingsPerBooker: true,
-  maxActiveBookingPerBookerOfferReschedule: true,
-  lockTimeZoneToggleOnBookingPage: true,
-  lockedTimeZone: true,
-  requiresBookerEmailVerification: true,
-  assignAllTeamMembers: true,
-  isRRWeightsEnabled: true,
-  eventTypeColor: true,
-  allowReschedulingPastBookings: true,
-  hideOrganizerEmail: true,
-  rescheduleWithSameRoundRobinHost: true,
-  maxLeadThreshold: true,
-  customReplyToEmail: true,
-  bookingRequiresAuthentication: true,
-} as const;
-
-// Zod-compatible version of unlockedManagedEventTypeProps
-export const unlockedManagedEventTypePropsForZod = {
-  locations: true,
-  scheduleId: true,
-} as const;
-
 export const emailSchema = emailRegexSchema;
 
 // The PR at https://github.com/colinhacks/zod/pull/2157 addresses this issue and improves email validation
@@ -863,15 +618,6 @@ export const ZVerifyCodeInputSchema = z.object({
 });
 
 export type ZVerifyCodeInputSchema = z.infer<typeof ZVerifyCodeInputSchema>;
-
-export const coerceToDate = z.coerce.date();
-export const getStringAsNumberRequiredSchema = (t: TFunction) =>
-  z.string().min(1, t("error_required_field")).pipe(z.coerce.number());
-
-export const bookingSeatDataSchema = z.object({
-  description: z.string().optional(),
-  responses: bookingResponses,
-});
 
 // Schema for decrypted service account key
 export const serviceAccountKeySchema = z
@@ -972,7 +718,7 @@ export const baseFieldSchema = z.object({
    * Supports translation
    */
   defaultPlaceholder: z.string().optional(),
-  required: z.boolean().default(false).optional(),
+  required: z.boolean().optional(),
   /**
    * It is the list of options that is valid for a certain type of fields.
    *
@@ -997,7 +743,7 @@ export const baseFieldSchema = z.object({
    * e.g. If user is given a list of locations and he selects "Phone", then he will be shown a phone input
    */
   optionsInputs: z
-    .record(
+    .record(z.string(), 
       z.object({
         // Support all types as needed
         // Must be a subset of `fieldTypeEnum`.TODO: Enforce it in TypeScript
@@ -1032,7 +778,7 @@ export const baseFieldSchema = z.object({
 });
 
 export const variantsConfigSchema = z.object({
-  variants: z.record(
+  variants: z.record(z.string(), 
     z.object({
       /**
        * Variant Fields schema for a variant of the main field.
@@ -1068,10 +814,10 @@ export const fieldSchema = baseFieldSchema.merge(
     /**
      * It is used to hide fields such as location when there are less than two options
      */
-    hideWhenJustOneOption: z.boolean().default(false).optional(),
+    hideWhenJustOneOption: z.boolean().optional(),
 
     hidden: z.boolean().optional(),
-    editable: EditableSchema.default("user").optional(),
+    editable: EditableSchema.optional(),
     sources: z
       .array(
         z.object({
@@ -1085,9 +831,9 @@ export const fieldSchema = baseFieldSchema.merge(
         })
       )
       .optional(),
-    disableOnPrefill: z.boolean().default(false).optional(),
+    disableOnPrefill: z.boolean().optional(),
   })
 );
 
 export const eventTypeBookingFields = z.array(fieldSchema);
-export const BookingFieldTypeEnum = eventTypeBookingFields.element.shape.type.Enum;
+export const BookingFieldTypeEnum = eventTypeBookingFields.element.shape.type.enum;

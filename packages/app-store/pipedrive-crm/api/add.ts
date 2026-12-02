@@ -7,6 +7,7 @@ import { HttpError } from "@calcom/lib/http-error";
 
 import getAppKeysFromSlug from "../../_utils/getAppKeysFromSlug";
 import { encodeOAuthState } from "../../_utils/oauth/encodeOAuthState";
+import { throwIfNotHaveAdminAccessToTeam } from "../../_utils/throwIfNotHaveAdminAccessToTeam";
 import appConfig from "../config.json";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -24,12 +25,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     throw new HttpError({ statusCode: 401, message: "You must be logged in to do this" });
   }
 
+  // Installing for a team is reserved to its admins and owners
+  const teamIdNumber = typeof teamId === "string" && teamId !== "" ? Number(teamId) : null;
+  if (teamIdNumber !== null && (!Number.isInteger(teamIdNumber) || teamIdNumber <= 0)) {
+    throw new HttpError({ statusCode: 400, message: "Invalid teamId" });
+  }
+  await throwIfNotHaveAdminAccessToTeam({ teamId: teamIdNumber, userId: user.id });
+
   await createDefaultInstallation({
     appType: `${appConfig.slug}_other_calendar`,
     user,
     slug: appConfig.slug,
     key: {},
-    teamId: Number(teamId),
+    teamId: teamIdNumber ?? undefined,
   });
 
   const redirectUri = `${WEBAPP_URL_FOR_OAUTH}/api/integrations/pipedrive-crm/callback`;

@@ -1,6 +1,8 @@
 import { Injectable, NestMiddleware, Logger } from "@nestjs/common";
 import { Request, NextFunction } from "express";
 
+import { redactUrl } from "@/lib/redact";
+
 import { Response } from "@calcom/platform-types";
 
 @Injectable()
@@ -14,7 +16,7 @@ export class AppLoggerMiddleware implements NestMiddleware {
     response.on("close", () => {
       const { statusCode } = response;
       const contentLength = response.get("content-length");
-      this.logger.log(`${method} ${originalUrl} ${statusCode} ${contentLength} - ${userAgent} ${ip}`);
+      this.logger.log(`${method} ${redactUrl(originalUrl)} ${statusCode} ${contentLength} - ${userAgent} ${ip}`);
     });
     next();
   }

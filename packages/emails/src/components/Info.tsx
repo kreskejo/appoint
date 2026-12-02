@@ -2,6 +2,22 @@ import { markdownToSafeHTML } from "@calcom/lib/markdownToSafeHTML";
 
 const Spacer = () => <p style={{ height: 6 }} />;
 
+const StyledHtmlContent = ({ htmlContent }: { htmlContent: string }) => {
+  const css = "color: '#101010'; font-weight: 400; line-height: 24px; margin: 0;";
+  return (
+    <p
+      className="dark:text-darkgray-600 mt-2 text-sm text-gray-500 [&_a]:text-blue-500 [&_a]:underline [&_a]:hover:text-blue-600"
+      // eslint-disable-next-line react/no-danger
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: Content is sanitized via markdownToSafeHTML
+      dangerouslySetInnerHTML={{
+        __html: htmlContent
+          .replaceAll("<p>", `<p style="${css}">`)
+          .replaceAll("<li>", `<li style="${css}">`),
+      }}
+    />
+  );
+};
+
 export const Info = (props: {
   label: string;
   description: React.ReactNode | undefined | null;
@@ -13,24 +29,10 @@ export const Info = (props: {
 }) => {
   if (!props.description || props.description === "") return null;
 
-  const safeDescription = markdownToSafeHTML(props.description.toString()) || "";
-  const safeLabel = markdownToSafeHTML(props.label.toString());
-
-  const StyledHtmlContent = ({ htmlContent }: { htmlContent: string }) => {
-    const css = "color: '#101010'; font-weight: 400; line-height: 24px; margin: 0;";
-    return (
-      <p
-        className="dark:text-darkgray-600 mt-2 text-sm text-gray-500 [&_a]:text-blue-500 [&_a]:underline [&_a]:hover:text-blue-600"
-        // eslint-disable-next-line react/no-danger
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: Content is sanitized via markdownToSafeHTML
-        dangerouslySetInnerHTML={{
-          __html: htmlContent
-            .replaceAll("<p>", `<p style="${css}">`)
-            .replaceAll("<li>", `<li style="${css}">`),
-        }}
-      />
-    );
-  };
+  // The markdown pipeline is only run for the rows that render its output. Every row used to go through it
+  // (attendee name in the title, answers, cancellation reason, ...) although the result was thrown away.
+  const safeDescription = props.formatted ? markdownToSafeHTML(props.description.toString()) || "" : "";
+  const safeLabel = props.isLabelHTML ? markdownToSafeHTML(props.label.toString()) : "";
 
   return (
     <>

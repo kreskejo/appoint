@@ -1,6 +1,8 @@
 import { API_VERSIONS_VALUES } from "@/lib/api-versions";
 import { API_KEY_OR_ACCESS_TOKEN_HEADER } from "@/lib/docs/headers";
 import { ApiAuthGuard } from "@/modules/auth/guards/api-auth/api-auth.guard";
+import { PermissionsGuard } from "@/modules/auth/guards/permissions/permissions.guard";
+import { Permissions } from "@/modules/auth/decorators/permissions/permissions.decorator";
 import { GetWebhook } from "@/modules/webhooks/decorators/get-webhook-decorator";
 import { IsUserEventTypeWebhookGuard } from "@/modules/webhooks/guards/is-user-event-type-webhook-guard";
 import { CreateWebhookInputDto, UpdateWebhookInputDto } from "@/modules/webhooks/inputs/webhook.input";
@@ -29,7 +31,7 @@ import {
 import { ApiHeader, ApiOperation, ApiParam, ApiTags as DocsTags } from "@nestjs/swagger";
 import { plainToClass } from "class-transformer";
 
-import { SUCCESS_STATUS } from "@calcom/platform-constants";
+import { SUCCESS_STATUS, BOOKING_READ, EVENT_TYPE_READ, EVENT_TYPE_WRITE } from "@calcom/platform-constants";
 import { SkipTakePagination } from "@calcom/platform-types";
 import type { Webhook } from "@calcom/prisma/client";
 
@@ -37,7 +39,7 @@ import type { Webhook } from "@calcom/prisma/client";
   path: "/v2/event-types/:eventTypeId/webhooks",
   version: API_VERSIONS_VALUES,
 })
-@UseGuards(ApiAuthGuard, IsUserEventTypeWebhookGuard)
+@UseGuards(ApiAuthGuard, PermissionsGuard, IsUserEventTypeWebhookGuard)
 @DocsTags("Event Types / Webhooks")
 @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
 @ApiParam({ name: "eventTypeId", type: Number, required: true })
@@ -49,6 +51,7 @@ export class EventTypeWebhooksController {
 
   @Post("/")
   @ApiOperation({ summary: "Create a webhook" })
+  @Permissions([EVENT_TYPE_WRITE, BOOKING_READ])
   async createEventTypeWebhook(
     @Body() body: CreateWebhookInputDto,
     @Param("eventTypeId", ParseIntPipe) eventTypeId: number
@@ -67,6 +70,7 @@ export class EventTypeWebhooksController {
 
   @Patch("/:webhookId")
   @ApiOperation({ summary: "Update a webhook" })
+  @Permissions([EVENT_TYPE_WRITE, BOOKING_READ])
   async updateEventTypeWebhook(
     @Body() body: UpdateWebhookInputDto,
     @Param("webhookId") webhookId: string
@@ -86,6 +90,7 @@ export class EventTypeWebhooksController {
   @Get("/:webhookId")
   @ApiOperation({ summary: "Get a webhook" })
   @ApiParam({ name: "webhookId", type: String, required: true })
+  @Permissions([EVENT_TYPE_READ, BOOKING_READ])
   async getEventTypeWebhook(@GetWebhook() webhook: Webhook): Promise<EventTypeWebhookOutputResponseDto> {
     return {
       status: SUCCESS_STATUS,
@@ -97,6 +102,7 @@ export class EventTypeWebhooksController {
 
   @Get("/")
   @ApiOperation({ summary: "Get all webhooks" })
+  @Permissions([EVENT_TYPE_READ, BOOKING_READ])
   async getEventTypeWebhooks(
     @Param("eventTypeId", ParseIntPipe) eventTypeId: number,
     @Query() pagination: SkipTakePagination
@@ -119,6 +125,7 @@ export class EventTypeWebhooksController {
   @Delete("/:webhookId")
   @ApiOperation({ summary: "Delete a webhook" })
   @ApiParam({ name: "webhookId", type: String, required: true })
+  @Permissions([EVENT_TYPE_WRITE, BOOKING_READ])
   async deleteEventTypeWebhook(@GetWebhook() webhook: Webhook): Promise<EventTypeWebhookOutputResponseDto> {
     await this.webhooksService.deleteWebhook(webhook.id);
     return {
@@ -131,6 +138,7 @@ export class EventTypeWebhooksController {
 
   @Delete("/")
   @ApiOperation({ summary: "Delete all webhooks" })
+  @Permissions([EVENT_TYPE_WRITE, BOOKING_READ])
   async deleteAllEventTypeWebhooks(
     @Param("eventTypeId", ParseIntPipe) eventTypeId: number
   ): Promise<DeleteManyWebhooksOutputResponseDto> {

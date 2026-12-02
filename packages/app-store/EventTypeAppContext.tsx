@@ -1,5 +1,9 @@
+import type { JSX } from "react";
 import React from "react";
-import type { z, ZodType } from "zod";
+import type { z } from "zod";
+
+// biome-ignore lint/suspicious/noExplicitAny: each app brings its own data schema
+type ZodType = z.ZodType<any>;
 
 export type GetAppData = (key: string) => unknown;
 export type SetAppData = (key: string, value: unknown) => void;

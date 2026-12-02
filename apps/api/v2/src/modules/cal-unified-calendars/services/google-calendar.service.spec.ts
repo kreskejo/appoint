@@ -445,7 +445,24 @@ describe("GoogleCalendarService", () => {
     it("should throw NotFoundException when booking reference not found", async () => {
       mockBookingReferencesRepo.getBookingReferencesIncludeSensitiveCredentials.mockResolvedValue(null);
 
-      await expect(service.getEventDetails("non-existent-uid")).rejects.toThrow(NotFoundException);
+      await expect(service.getEventDetails("non-existent-uid", userId)).rejects.toThrow(NotFoundException);
+    });
+
+    it("should not use another user's credential for a booking the caller does not own", async () => {
+      mockBookingReferencesRepo.getBookingReferencesIncludeSensitiveCredentials.mockResolvedValue({
+        uid: "foreign-event",
+        externalCalendarId: "primary",
+        credential: { key: { access_token: "victim-token" } },
+        delegationCredential: null,
+        booking: { user: { id: 999, email: "victim@example.com" } },
+      });
+      const authorize = jest.spyOn(
+        service as unknown as { getAuthorizedCalendarInstance: () => Promise<unknown> },
+        "getAuthorizedCalendarInstance"
+      );
+
+      await expect(service.getEventDetails("foreign-event", userId)).rejects.toThrow(NotFoundException);
+      expect(authorize).not.toHaveBeenCalled();
     });
   });
 
@@ -453,9 +470,28 @@ describe("GoogleCalendarService", () => {
     it("should throw NotFoundException when booking reference not found", async () => {
       mockBookingReferencesRepo.getBookingReferencesIncludeSensitiveCredentials.mockResolvedValue(null);
 
-      await expect(service.updateEventDetails("non-existent-uid", { title: "test" })).rejects.toThrow(
+      await expect(service.updateEventDetails("non-existent-uid", { title: "test" }, userId)).rejects.toThrow(
         NotFoundException
       );
+    });
+
+    it("should not patch another user's event for a booking the caller does not own", async () => {
+      mockBookingReferencesRepo.getBookingReferencesIncludeSensitiveCredentials.mockResolvedValue({
+        uid: "foreign-event",
+        externalCalendarId: "primary",
+        credential: { key: { access_token: "victim-token" } },
+        delegationCredential: null,
+        booking: { user: { id: 999, email: "victim@example.com" } },
+      });
+      const authorize = jest.spyOn(
+        service as unknown as { getAuthorizedCalendarInstance: () => Promise<unknown> },
+        "getAuthorizedCalendarInstance"
+      );
+
+      await expect(service.updateEventDetails("foreign-event", { title: "x" }, userId)).rejects.toThrow(
+        NotFoundException
+      );
+      expect(authorize).not.toHaveBeenCalled();
     });
   });
 });

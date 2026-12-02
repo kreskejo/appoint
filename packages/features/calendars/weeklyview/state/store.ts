@@ -1,5 +1,6 @@
 import React from "react";
-import { createStore, useStore } from "zustand";
+import { createStore } from "zustand";
+import { useStoreWithEqualityFn as useStore } from "zustand/traditional";
 import type { StoreApi } from "zustand";
 
 import dayjs from "@calcom/dayjs";

@@ -8,10 +8,9 @@ import type { TextComponent } from "../lib";
  * @returns IsValid
  */
 export async function isValidCalURL(url: string) {
-  const regex = new RegExp(
-    `^https://(?:[a-zA-Z0-9-]+\\.)?${CAL_URL.replace("https://", "")}/`,
-    "i"
-  );
+  // The host is used as text, not as a pattern: its dots must not match any character
+  const host = CAL_URL.replace("https://", "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const regex = new RegExp(`^https://(?:[a-zA-Z0-9-]+\\.)?${host}/`, "i");
 
   const error: TextComponent = {
     type: "text",

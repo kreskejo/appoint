@@ -1,13 +1,41 @@
 import type { TFunction } from "i18next";
 
-import { guessEventLocationType } from "@calcom/app-store/locations";
+import { guessEventLocationType, isAttendeeInputRequired } from "@calcom/app-store/locations";
 import { getVideoCallUrlFromCalEvent } from "@calcom/lib/CalEventParser";
 import type { CalendarEvent } from "@calcom/types/Calendar";
 
 import { Info } from "./Info";
 
+/**
+ * Whether the location is a value the attendee typed in (an address, "somewhere else"), as opposed to a
+ * place or link the organizer or a conferencing app set.
+ */
+export function isLocationSuppliedByAttendee(calEvent: Pick<CalendarEvent, "location" | "responses">) {
+  const answer = calEvent.responses?.location?.value;
+  if (!answer || typeof answer !== "object" || Array.isArray(answer)) return false;
+
+  const { value: locationType, optionValue } = answer as { value?: unknown; optionValue?: unknown };
+  return (
+    typeof locationType === "string" &&
+    typeof optionValue === "string" &&
+    !!optionValue &&
+    !!isAttendeeInputRequired(locationType) &&
+    optionValue.trim() === calEvent.location?.trim()
+  );
+}
+
 export function LocationInfo(props: { calEvent: CalendarEvent; t: TFunction }) {
   const { t } = props;
+
+  // Text typed by the booker is shown as text. Presenting it as the meeting link would let a booker put
+  // an address of their choice behind "Meeting URL" in the organizer's and the guests' confirmation.
+  if (
+    isLocationSuppliedByAttendee(props.calEvent) &&
+    !props.calEvent.videoCallData &&
+    !props.calEvent.location?.startsWith("+")
+  ) {
+    return <Info label={t("where")} withSpacer description={props.calEvent.location} />;
+  }
 
   // We would not be able to determine provider name for DefaultEventLocationTypes
   const providerName = guessEventLocationType(props.calEvent.location)?.label;

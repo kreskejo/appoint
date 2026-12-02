@@ -561,10 +561,31 @@ describe("EventManager credential lookup methods", () => {
       });
       mockedCredentialRepository.findCredentialForCalendarServiceById.mockResolvedValue(dbCredential as any);
 
-      const result = await (eventManager as any).getVideoCredential(7, "zoom_video");
+      // The credential belongs to the organizer of the event, so it may be used.
+      const result = await (eventManager as any).getVideoCredential(7, "zoom_video", {
+        organizer: { id: dbCredential.userId },
+      });
 
       expect(result).toEqual(dbCredential);
       expect(mockedCredentialRepository.findCredentialForCalendarServiceById).toHaveBeenCalledWith({ id: 7 });
+    });
+
+    it("refuses a credential from the repository that belongs to nobody on the event (R2A-02)", async () => {
+      const foreignCredential = buildVideoCredential({ id: 7, type: "zoom_video", userId: 999 });
+      eventManager = new EventManager({
+        id: 1,
+        credentials: [],
+        destinationCalendar: null,
+      });
+      mockedCredentialRepository.findCredentialForCalendarServiceById.mockResolvedValue(
+        foreignCredential as any
+      );
+
+      const result = await (eventManager as any).getVideoCredential(7, "zoom_video", {
+        organizer: { id: 1 },
+      });
+
+      expect(result).toBeNull();
     });
 
     it("falls back to credential type when credentialId is missing", async () => {
@@ -610,10 +631,30 @@ describe("EventManager credential lookup methods", () => {
       });
       mockedCredentialRepository.findCredentialForCalendarServiceById.mockResolvedValue(dbCredential as any);
 
-      const result = await (eventManager as any).getCalendarCredential(5, "google_calendar");
+      const result = await (eventManager as any).getCalendarCredential(5, "google_calendar", null, {
+        organizer: { id: dbCredential.userId },
+      });
 
       expect(result).toEqual(dbCredential);
       expect(mockedCredentialRepository.findCredentialForCalendarServiceById).toHaveBeenCalledWith({ id: 5 });
+    });
+
+    it("refuses a calendar credential of a user who is neither organizer nor host (R2A-02)", async () => {
+      const foreignCredential = buildCalendarCredential({ id: 5, type: "google_calendar", userId: 999 });
+      eventManager = new EventManager({
+        id: 1,
+        credentials: [],
+        destinationCalendar: null,
+      });
+      mockedCredentialRepository.findCredentialForCalendarServiceById.mockResolvedValue(
+        foreignCredential as any
+      );
+
+      const result = await (eventManager as any).getCalendarCredential(5, "google_calendar", null, {
+        organizer: { id: 1 },
+      });
+
+      expect(result).toBeNull();
     });
 
     it("falls back to matching credential type when credentialId is absent", async () => {

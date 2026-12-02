@@ -9,6 +9,7 @@ import { getServerErrorFromUnknown } from "@calcom/lib/server/getServerErrorFrom
 import { setTestEmail } from "@calcom/lib/testEmails";
 import { prisma } from "@calcom/prisma";
 
+import { buildRecipient } from "../lib/buildRecipient";
 import { sanitizeDisplayName } from "../lib/sanitizeDisplayName";
 
 export default class BaseEmail {
@@ -29,7 +30,7 @@ export default class BaseEmail {
   protected async getNodeMailerPayload(): Promise<Record<string, unknown>> {
     return {};
   }
-  public async sendEmail() {
+  public async sendEmail({ throwOnError = false } = {}) {
     const featuresRepository = new FeaturesRepository(prisma);
     const emailsDisabled = await featuresRepository.checkIfFeatureIsEnabledGlobally("emails");
     /** If email kill switch exists and is active, we prevent emails being sent. */
@@ -59,7 +60,8 @@ export default class BaseEmail {
     }
 
     const sanitizedFrom = sanitizeDisplayName(from);
-    const sanitizedTo = sanitizeDisplayName(to);
+    // The display name in `to` is booker / user supplied: nodemailer gets an address object, never a string to parse
+    const sanitizedTo = buildRecipient(to);
 
     const parseSubject = z.string().safeParse(payload?.subject);
     const payloadWithUnEscapedSubject = {
@@ -85,14 +87,15 @@ export default class BaseEmail {
           }
         }
       )
-    ).catch((e) =>
+    ).catch((e) => {
+      if (throwOnError) throw e;
       console.error(
         "sendEmail",
         `from: ${"from" in payloadWithUnEscapedSubject ? payloadWithUnEscapedSubject.from : ""}`,
         `subject: ${"subject" in payloadWithUnEscapedSubject ? payloadWithUnEscapedSubject.subject : ""}`,
         e
-      )
-    );
+      );
+    });
     return new Promise((resolve) => resolve("send mail async"));
   }
   protected getMailerOptions() {

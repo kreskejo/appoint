@@ -22,7 +22,6 @@ import { isPrismaObjOrUndefined } from "@calcom/lib/isPrismaObj";
 import { parseRecurringEvent } from "@calcom/lib/isRecurringEvent";
 import { getTranslation } from "@calcom/i18n/server";
 import logger from "@calcom/lib/logger";
-import { safeStringify } from "@calcom/lib/safeStringify";
 import { getTimeFormatStringFromUserTimeFormat } from "@calcom/lib/timeFormat";
 import type { TraceContext } from "@calcom/lib/tracing";
 import { prisma } from "@calcom/prisma";
@@ -182,6 +181,15 @@ export const confirmHandler = async ({ ctx, input }: ConfirmOptions) => {
     throw new TRPCError({ code: "BAD_REQUEST", message: "Booking already confirmed" });
   }
 
+  // Only a booking that still waits for a decision can be confirmed or rejected. A cancelled or rejected
+  // booking must not come back to life (it would undo the attendee's cancellation and recreate events).
+  if (booking.status !== BookingStatus.PENDING && booking.status !== BookingStatus.AWAITING_HOST) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Only a pending booking can be confirmed or rejected",
+    });
+  }
+
   // If booking requires payment and is not paid, we don't allow confirmation
   if (confirmed && booking.payment.length > 0 && !booking.paid) {
     await prisma.booking.update({
@@ -334,6 +342,7 @@ export const confirmHandler = async ({ ctx, input }: ConfirmOptions) => {
     const groupedRecurringBookings = await prisma.booking.groupBy({
       where: {
         recurringEventId: booking.recurringEventId,
+        eventTypeId: booking.eventTypeId,
       },
       by: [Prisma.BookingScalarFieldEnum.recurringEventId],
       _count: true,
@@ -382,9 +391,12 @@ export const confirmHandler = async ({ ctx, input }: ConfirmOptions) => {
     if (recurringEventId) {
       // The booking to reject is a recurring event and comes from /booking/upcoming, proceeding to mark all related
       // bookings as rejected.
+      // Scoped to the event type of the named booking: the series id alone must not reach bookings of
+      // other event types or hosts.
       const unconfirmedRecurringBookings = await prisma.booking.findMany({
         where: {
           recurringEventId,
+          eventTypeId: booking.eventTypeId,
           status: BookingStatus.PENDING,
         },
         select: {

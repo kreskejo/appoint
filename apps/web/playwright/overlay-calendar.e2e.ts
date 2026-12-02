@@ -1,11 +1,11 @@
 export {};
 //  TODO: @sean - I can't run E2E locally - causing me a lot of pain to try and debug.
 //  Will tackle in follow up once i reset my system.
-// test.describe("User can overlay their calendar", async () => {
+// test.describe("User can overlay their calendar", () => {
 //   test.afterEach(async ({ users }) => {
 //     await users.deleteAll();
 //   });
-//   test("Continue with Cal.diy flow", async ({ page, users }) => {
+//   test("Continue with Appoint flow", async ({ page, users }) => {
 //     await users.create({
 //       username: "overflow-user-test",
 //     });

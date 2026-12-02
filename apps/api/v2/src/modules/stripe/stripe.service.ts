@@ -1,3 +1,4 @@
+import { sealOAuthState } from "@/lib/oauth-state/oauth-state";
 import { AppConfig } from "@/config/type";
 import { AppsRepository } from "@/modules/apps/apps.repository";
 import { CredentialsRepository } from "@/modules/credentials/credentials.repository";
@@ -71,10 +72,10 @@ export class StripeService {
         country: process.env.NEXT_PUBLIC_IS_E2E ? "US" : undefined,
       },
       redirect_uri: this.redirectUri,
-      state: JSON.stringify(state),
+      state: sealOAuthState(JSON.stringify(state)),
     };
 
-    const params = z.record(z.any()).parse(stripeConnectParams);
+    const params = z.record(z.string(), z.any()).parse(stripeConnectParams);
     const query = stringify(params);
     const url = `https://connect.stripe.com/oauth/authorize?${query}`;
 

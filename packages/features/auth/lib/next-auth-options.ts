@@ -13,24 +13,20 @@ import { buildCredentialCreateData } from "@calcom/features/credentials/services
 import { ProfileRepository } from "@calcom/features/profile/repositories/ProfileRepository";
 import { UserRepository } from "@calcom/features/users/repositories/UserRepository";
 import { isPasswordValid } from "@calcom/lib/auth/isPasswordValid";
-import { checkRateLimitAndThrowError } from "@calcom/lib/checkRateLimitAndThrowError";
 import {
   ENABLE_PROFILE_SWITCHER,
   GOOGLE_CALENDAR_SCOPES,
   GOOGLE_OAUTH_SCOPES,
-  HOSTED_CAL_FEATURES,
-  IS_CALCOM,
   IS_TEAM_BILLING_ENABLED,
   MICROSOFT_CALENDAR_SCOPES,
   WEBAPP_URL,
+  APP_NAME,
 } from "@calcom/lib/constants";
 import { symmetricDecrypt, symmetricEncrypt } from "@calcom/lib/crypto";
 import { defaultCookies } from "@calcom/lib/default-cookies";
-import { isENVDev } from "@calcom/lib/env";
 import logger from "@calcom/lib/logger";
 import { randomString } from "@calcom/lib/random";
 import { safeStringify } from "@calcom/lib/safeStringify";
-import { hashEmail } from "@calcom/lib/server/PiiHasher";
 import slugify from "@calcom/lib/slugify";
 import type { TrackingData } from "@calcom/lib/tracking";
 import prisma from "@calcom/prisma";
@@ -39,7 +35,6 @@ import { CreationSource, IdentityProvider, MembershipRole, UserPermissionRole } 
 import { teamMetadataSchema, userMetadata } from "@calcom/prisma/zod-utils";
 import type { UserProfile } from "@calcom/types/UserProfile";
 import { calendar_v3 } from "@googleapis/calendar";
-import { waitUntil } from "@vercel/functions";
 import { OAuth2Client } from "googleapis-common";
 import type { Account, AuthOptions, Profile, Session, User } from "next-auth";
 import type { JWT } from "next-auth/jwt";
@@ -50,8 +45,9 @@ import EmailProvider from "next-auth/providers/email";
 import GoogleProvider from "next-auth/providers/google";
 import type { Provider } from "next-auth/providers/index";
 import { getOrgUsernameFromEmail } from "../signup/utils/getOrgUsernameFromEmail";
-import { dub } from "./dub";
+import { resolveAdminRole } from "./adminSecurity";
 import { ErrorCode } from "./ErrorCode";
+import { checkLoginRateLimit } from "./loginRateLimit";
 import CalComAdapter from "./next-auth-custom-adapter";
 import { verifyPassword } from "./verifyPassword";
 
@@ -144,18 +140,32 @@ const checkIfUserShouldBelongToOrg = async (idP: IdentityProvider, email: string
   return { orgUsername, orgId: existingOrg?.id };
 };
 
+const isValidIdentityProviderLoginToken = async (token: string, email: string): Promise<boolean> => {
+  try {
+    const { payload } = await (await import("./verifyJwt")).default(token);
+    return typeof payload.email === "string" && payload.email.toLowerCase() === email.toLowerCase();
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Authorize function for credentials provider
  * Extracted for testability
  */
 export async function authorizeCredentials(
-  credentials: Record<"email" | "password" | "totpCode" | "backupCode", string> | undefined
+  credentials:
+    | (Record<"email" | "password" | "totpCode" | "backupCode", string> & { totpToken?: string })
+    | undefined,
+  req?: { headers?: Record<string, string | string[] | undefined> | null }
 ): Promise<User | null> {
   log.debug("CredentialsProvider:credentials:authorize", safeStringify({ credentials }));
   if (!credentials) {
     console.error(`For some reason credentials are missing`);
     throw new Error(ErrorCode.InternalServerError);
   }
+
+  await checkLoginRateLimit({ email: String(credentials.email ?? ""), headers: req?.headers });
 
   const userRepo = new UserRepository(prisma);
   const user = await userRepo.findByEmailAndIncludeProfilesAndPassword({
@@ -171,19 +181,25 @@ export async function authorizeCredentials(
     throw new Error(ErrorCode.UserAccountLocked);
   }
 
-  await checkRateLimitAndThrowError({
-    identifier: hashEmail(user.email),
-  });
+  // After an identity provider (Google/SAML/OIDC) login, users with 2FA are sent to
+  // /auth/login?totp=<token> to enter their code. The signed token proves the IdP login,
+  // so it replaces the password, but the 2FA check below still has to pass.
+  if (credentials.totpToken) {
+    const isValidToken = await isValidIdentityProviderLoginToken(credentials.totpToken, user.email);
+    if (!isValidToken || !user.twoFactorEnabled) {
+      throw new Error(ErrorCode.IncorrectEmailPassword);
+    }
+  } else {
+    // Users without a password must use their identity provider (Google/SAML) to login
+    if (!user.password?.hash) {
+      throw new Error(ErrorCode.IncorrectEmailPassword);
+    }
 
-  // Users without a password must use their identity provider (Google/SAML) to login
-  if (!user.password?.hash) {
-    throw new Error(ErrorCode.IncorrectEmailPassword);
-  }
-
-  // Always verify password for users who have one
-  const isCorrectPassword = await verifyPassword(credentials.password, user.password.hash);
-  if (!isCorrectPassword) {
-    throw new Error(ErrorCode.IncorrectEmailPassword);
+    // Always verify password for users who have one
+    const isCorrectPassword = await verifyPassword(credentials.password, user.password.hash);
+    if (!isCorrectPassword) {
+      throw new Error(ErrorCode.IncorrectEmailPassword);
+    }
   }
 
   if (user.twoFactorEnabled && credentials.backupCode) {
@@ -245,24 +261,12 @@ export async function authorizeCredentials(
   const hasActiveTeams = checkIfUserBelongsToActiveTeam(user);
 
   // authentication success- but does it meet the minimum password requirements?
-  const validateRole = (role: UserPermissionRole) => {
-    // User's role is not "ADMIN"
-    if (role !== UserPermissionRole.ADMIN) return role;
-    // User's identity provider is not "CAL"
-    if (user.identityProvider !== IdentityProvider.CAL) return role;
-
-    if (process.env.NEXT_PUBLIC_IS_E2E) {
-      console.warn("E2E testing is enabled, skipping password and 2FA requirements for Admin");
-      return role;
-    }
-
-    // User's password is valid and two-factor authentication is enabled
-    if (isPasswordValid(credentials.password, false, true) && user.twoFactorEnabled) return role;
-    // Code is running in a development environment
-    if (isENVDev) return role;
-    // By this point it is an ADMIN without valid security conditions
-    return "INACTIVE_ADMIN";
-  };
+  const validateRole = (role: UserPermissionRole) =>
+    resolveAdminRole({
+      role,
+      identityProvider: user.identityProvider,
+      meetsAdminRequirements: isPasswordValid(credentials.password, false, true) && user.twoFactorEnabled,
+    });
 
   const role = validateRole(user.role);
   const baseUser = AdapterUserPresenter.fromCalUser(user, role, hasActiveTeams);
@@ -289,13 +293,14 @@ export async function authorizeCredentials(
 
 export const CalComCredentialsProvider = CredentialsProvider({
   id: "credentials",
-  name: "Cal.diy",
+  name: APP_NAME,
   type: "credentials",
   credentials: {
     email: { label: "Email Address", type: "email", placeholder: "john.doe@example.com" },
     password: { label: "Password", type: "password", placeholder: "Your super secure password" },
     totpCode: { label: "Two-factor Code", type: "input", placeholder: "Code from authenticator app" },
     backupCode: { label: "Backup Code", type: "input", placeholder: "Two-factor backup code" },
+    totpToken: { label: "Identity provider login token", type: "hidden" },
   },
   authorize: authorizeCredentials,
 });
@@ -372,11 +377,8 @@ function isNumber(n: string) {
 const calcomAdapter = CalComAdapter(prisma);
 
 export const getOptions = ({
-  getDubId,
   getTrackingData,
 }: {
-  /** so we can extract the Dub cookie in both pages and app routers */
-  getDubId: () => string | undefined;
   /** Ad tracking data for Stripe customer metadata */
   getTrackingData: () => TrackingData;
 }): AuthOptions => ({
@@ -430,14 +432,32 @@ export const getOptions = ({
       log.debug("callbacks:jwt", safeStringify({ token, user, account, trigger, session }));
       // The data available in 'session' depends on what data was supplied in update method call of session
       if (trigger === "update") {
+        // `session` is whatever the browser posted. Display values may come from it, but nothing
+        // that says who the user is: the e-mail address is read from the database, and a profile is
+        // only accepted if it belongs to the user. Other services identify the user by this token.
+        const userId = token.sub && isNumber(token.sub) ? Number(token.sub) : null;
+        const currentUser = userId
+          ? await prisma.user.findUnique({ where: { id: userId }, select: { email: true } })
+          : null;
+
+        let profileId = token.profileId ?? null;
+        const requestedProfileId = session?.profileId;
+        if (userId && typeof requestedProfileId === "number" && requestedProfileId !== profileId) {
+          const ownProfile = await prisma.profile.findFirst({
+            where: { id: requestedProfileId, userId },
+            select: { id: true },
+          });
+          if (ownProfile) profileId = ownProfile.id;
+        }
+
         return {
           ...token,
-          profileId: session?.profileId ?? token.profileId ?? null,
+          profileId,
           upId: session?.upId ?? token.upId ?? null,
           locale: session?.locale ?? token.locale ?? "en",
           name: session?.name ?? token.name,
           username: session?.username ?? token.username,
-          email: session?.email ?? token.email,
+          email: currentUser?.email ?? token.email,
         } as JWT;
       }
       const autoMergeIdentities = async () => {
@@ -528,6 +548,9 @@ export const getOptions = ({
       if (!user) {
         return await autoMergeIdentities();
       }
+      // A sign-in. The moment is kept in the token, where the browser cannot change it; sessions that
+      // started before `User.sessionsInvalidatedAt` (password reset or change) are refused later on.
+      token.signedInAt = Date.now();
       if (!account) {
         return token;
       }
@@ -801,7 +824,11 @@ export const getOptions = ({
       log.debug("callbacks:signin", safeStringify(params));
 
       if (account?.provider === "email") {
-        return true;
+        // Sign-in by e-mail link is switched off. The link signs in without a password and without
+        // two-factor authentication, also for accounts that have it enabled, and stays valid for
+        // ten hours. Returning false stops both requesting a link (no token, no e-mail) and using one.
+        log.warn("callbacks:signIn - email provider disabled");
+        return false;
       }
       // In this case we've already verified the credentials in the authorize
       // callback so we can sign the user in.
@@ -1168,44 +1195,6 @@ export const getOptions = ({
       // Allows callback URLs on the same domain
       else if (new URL(url).hostname === new URL(WEBAPP_URL).hostname) return url;
       return baseUrl;
-    },
-  },
-  events: {
-    async signIn(message) {
-      /* only run this code if:
-         - it's a hosted cal account
-         - DUB_API_KEY is configured
-         - it's a new user
-      */
-      const user = message.user as User & {
-        username: string;
-        createdDate: string;
-      };
-      // check if the user was created in the last 10 minutes
-      // this is a workaround – in the future once we move to use the Account model in the DB
-      // we should use NextAuth's isNewUser flag instead: https://next-auth.js.org/configuration/events#signin
-      const isNewUser = new Date(user.createdDate) > new Date(Date.now() - 10 * 60 * 1000);
-      if ((isENVDev || IS_CALCOM) && isNewUser) {
-        if (process.env.DUB_API_KEY) {
-          const clickId = getDubId();
-          // check if there's a clickId (dub_id) cookie set by @dub/analytics
-          if (clickId) {
-            // here we use waitUntil – meaning this code will run async to not block the main thread
-            waitUntil(
-              // if so, send a lead event to Dub
-              // @see https://d.to/conversions/next-auth
-              dub.track.lead({
-                clickId,
-                eventName: "Sign Up",
-                externalId: user.id.toString(),
-                customerName: user.name,
-                customerEmail: user.email,
-                customerAvatar: user.image,
-              })
-            );
-          }
-        }
-      }
     },
   },
 });

@@ -1,3 +1,4 @@
+import { TokensModule } from "@/modules/tokens/tokens.module";
 import { Module } from "@nestjs/common";
 import { EventTypesModule_2024_06_14 } from "@/platform/event-types/event-types_2024_06_14/event-types.module";
 import { EventTypeWebhooksController } from "@/modules/event-types/controllers/event-types-webhooks.controller";
@@ -21,6 +22,7 @@ import { RedisModule } from "@/modules/redis/redis.module";
   imports: [
     PrismaModule,
     RedisModule,
+    TokensModule,
     UsersModule,
     EventTypesModule_2024_06_14,
     OAuthClientModule,

@@ -102,7 +102,7 @@ describe("Tests for WizardForm component", () => {
     });
   });
 
-  describe("Should handle the visibility of the content", async () => {
+  describe("Should handle the visibility of the content", () => {
     test("Should render JSX content correctly", async () => {
       currentStepNavigation = 1;
       const { getByTestId, getByText } = renderComponent();

@@ -2,16 +2,17 @@ import { getEnv } from "@/env";
 import { Logger } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
-import type {
-  PathItemObject,
-  PathsObject,
-  OperationObject,
-} from "@nestjs/swagger/dist/interfaces/open-api-spec.interface";
+import type { OpenAPIObject } from "@nestjs/swagger";
 import "dotenv/config";
 import * as fs from "node:fs";
 import type { Server } from "node:http";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+
+// The package only exports the document type; the parts are read off it.
+type PathsObject = OpenAPIObject["paths"];
+type PathItemObject = PathsObject[string];
+type OperationObject = NonNullable<PathItemObject["get"]>;
 
 const nodeRequire = createRequire(__filename);
 const biomeBin = nodeRequire.resolve("@biomejs/biome/bin/biome");
@@ -22,7 +23,7 @@ export async function generateSwaggerForApp(app: NestExpressApplication<Server>)
   const logger = new Logger("App");
   logger.log(`Generating Swagger documentation...\n`);
 
-  const config = new DocumentBuilder().setTitle("Cal.diy API v2").build();
+  const config = new DocumentBuilder().setTitle("Appoint API v2").build();
   const document = SwaggerModule.createDocument(app, config);
   document.paths = groupAndSortPathsByFirstTag(document.paths);
 

@@ -1,9 +1,11 @@
 import { getEnv } from "@/env";
 import { sha256Hash, isApiKey, stripApiKey } from "@/lib/api-key";
 import { Throttle } from "@/lib/endpoint-throttler-decorator";
+import { resolveClientAddress, selectApiKeyCounter, selectThrottleTracker } from "@/lib/throttler-tracker";
 import { PrismaReadService } from "@/modules/prisma/prisma-read.service";
 import { ThrottlerStorageRedisService } from "@nest-lab/throttler-storage-redis";
 import { Inject, Injectable, Logger, UnauthorizedException } from "@nestjs/common";
+import { GUARDS_METADATA } from "@nestjs/common/constants";
 import { Reflector } from "@nestjs/core";
 import {
   ThrottlerGuard,
@@ -14,7 +16,7 @@ import {
 import { Request, Response } from "express";
 import { z } from "zod";
 
-import { X_CAL_CLIENT_ID } from "@calcom/platform-constants";
+import { X_CAL_CLIENT_ID, X_CAL_SECRET_KEY } from "@calcom/platform-constants";
 
 const rateLimitSchema = z.object({
   name: z.string(),
@@ -23,13 +25,18 @@ const rateLimitSchema = z.object({
   blockDuration: z.number(),
 });
 export type RateLimitType = z.infer<typeof rateLimitSchema>;
-const rateLimitsSchema = z.array(rateLimitSchema);
+const apiKeyLimitsSchema = z.object({
+  /** what the requests of this key are counted on, see selectApiKeyCounter */
+  counter: z.string(),
+  rateLimits: z.array(rateLimitSchema),
+});
+type ApiKeyLimits = z.infer<typeof apiKeyLimitsSchema>;
 
 const sixtySecondsMs = 60 * 1000;
 
 @Injectable()
 export class CustomThrottlerGuard extends ThrottlerGuard {
-  private logger = new Logger("CustomThrottlerGuard");
+  protected logger = new Logger("CustomThrottlerGuard");
 
   private defaultTttl = Number(getEnv("RATE_LIMIT_DEFAULT_TTL_MS", sixtySecondsMs));
 
@@ -54,11 +61,14 @@ export class CustomThrottlerGuard extends ThrottlerGuard {
     const { context } = requestProps;
     const throttleOptions = this.reflector.get(Throttle, context.getHandler());
     const request = context.switchToHttp().getRequest<Request>();
-    const IP = request?.headers?.["cf-connecting-ip"] ?? request?.headers?.["CF-Connecting-IP"] ?? request.ip;
     const response = context.switchToHttp().getResponse<Response>();
-    const tracker = await this.getTracker(request);
+    const tracker = await this.getTracker(request, this.routeChecksCredentials(context));
     if (throttleOptions) {
-      return this.handleApiEndpointThrottle(tracker, throttleOptions, response);
+      // an unknown key keeps its own counter here; the route's guard rejects it right after
+      const counter = tracker.startsWith("api_key_")
+        ? ((await this.findApiKeyLimits(tracker))?.counter ?? tracker)
+        : tracker;
+      return this.handleApiEndpointThrottle(counter, throttleOptions, response);
     }
 
     if (tracker.startsWith("api_key_")) {
@@ -78,11 +88,14 @@ export class CustomThrottlerGuard extends ThrottlerGuard {
   }
 
   private async handleApiKeyRequest(tracker: string, response: Response): Promise<boolean> {
-    const rateLimits = await this.getRateLimitsForApiKeyTracker(tracker);
+    const limits = await this.findApiKeyLimits(tracker);
+    if (!limits) {
+      throw new UnauthorizedException("CustomThrottlerGuard - Invalid API Key");
+    }
 
     let allLimitsBlocked = true;
-    for (const rateLimit of rateLimits) {
-      const { isBlocked } = await this.incrementRateLimit(tracker, rateLimit, response);
+    for (const rateLimit of limits.rateLimits) {
+      const { isBlocked } = await this.incrementRateLimit(limits.counter, rateLimit, response);
       if (!isBlocked) {
         allLimitsBlocked = false;
       }
@@ -138,42 +151,44 @@ export class CustomThrottlerGuard extends ThrottlerGuard {
     return this.defaultBlockDuration;
   }
 
-  private async getRateLimitsForApiKeyTracker(tracker: string) {
-    const cacheKey = `rate_limit:${tracker}`;
+  /** The limits of an API key and the counter they are counted on; `null` for a key that does not exist. */
+  private async findApiKeyLimits(tracker: string): Promise<ApiKeyLimits | null> {
+    const cacheKey = `rate_limit_v2:${tracker}`;
 
-    const cachedRateLimits = await this.storageService.redis.get(cacheKey);
-    if (cachedRateLimits) {
-      /*this.logger.verbose(`Tracker "${tracker}" rate limits retrieved from redis cache:
-        ${cachedRateLimits}
-      `);*/
-      return rateLimitsSchema.parse(JSON.parse(cachedRateLimits));
+    const cached = await this.storageService.redis.get(cacheKey);
+    if (cached) {
+      return apiKeyLimitsSchema.parse(JSON.parse(cached));
     }
 
     const apiKey = tracker.replace("api_key_", "");
-    let rateLimits: RateLimitType[];
     const apiKeyRecord = await this.dbRead.prisma.apiKey.findUnique({
       where: { hashedKey: apiKey },
-      select: { id: true },
+      select: { id: true, userId: true, teamId: true },
     });
 
     if (!apiKeyRecord) {
-      throw new UnauthorizedException("CustomThrottlerGuard - Invalid API Key");
+      return null;
     }
 
-    rateLimits = await this.dbRead.prisma.rateLimit.findMany({
+    const ownRateLimits: RateLimitType[] = await this.dbRead.prisma.rateLimit.findMany({
       where: { apiKeyId: apiKeyRecord.id },
       select: { name: true, limit: true, ttl: true, blockDuration: true },
     });
+    const hasOwnRateLimits = ownRateLimits.length > 0;
 
-    if (!rateLimits || rateLimits.length === 0) {
-      rateLimits = [this.getDefaultRateLimit(tracker)];
-      /*this.logger.verbose(`Tracker "${tracker}" rate limits not found in database. Using default rate limits:
-        ${JSON.stringify(rateLimits, null, 2)}`);*/
-    }
+    const limits: ApiKeyLimits = {
+      counter: selectApiKeyCounter({
+        tracker,
+        userId: apiKeyRecord.userId,
+        teamId: apiKeyRecord.teamId,
+        hasOwnRateLimits,
+      }),
+      rateLimits: hasOwnRateLimits ? ownRateLimits : [this.getDefaultRateLimit(tracker)],
+    };
 
-    await this.storageService.redis.set(cacheKey, JSON.stringify(rateLimits), "EX", 3600);
+    await this.storageService.redis.set(cacheKey, JSON.stringify(limits), "EX", 3600);
 
-    return rateLimits;
+    return limits;
   }
 
   private async incrementRateLimit(tracker: string, rateLimit: RateLimitType, response: Response) {
@@ -210,28 +225,43 @@ export class CustomThrottlerGuard extends ThrottlerGuard {
     return { isBlocked };
   }
 
-  protected async getTracker(request: Request): Promise<string> {
-    const authorizationHeader = request.get("Authorization")?.replace("Bearer ", "");
-    const IP = request?.headers?.["cf-connecting-ip"] ?? request?.headers?.["CF-Connecting-IP"] ?? request.ip;
+  /** A route with no guard at all never looks at the credentials a caller sends. */
+  private routeChecksCredentials(context: ThrottlerRequest["context"]): boolean {
+    const guards = [
+      ...(Reflect.getMetadata(GUARDS_METADATA, context.getHandler()) ?? []),
+      ...(Reflect.getMetadata(GUARDS_METADATA, context.getClass()) ?? []),
+    ];
+    return guards.length > 0;
+  }
 
-    if (authorizationHeader) {
-      const apiKeyPrefix = getEnv("API_KEY_PREFIX", "cal_");
-      return isApiKey(authorizationHeader, apiKeyPrefix)
-        ? `api_key_${sha256Hash(stripApiKey(authorizationHeader, apiKeyPrefix))}`
-        : `access_token_${sha256Hash(authorizationHeader)}`;
+  protected async getTracker(request: Request, routeChecksCredentials = true): Promise<string> {
+    const bearer = request.get("Authorization")?.replace("Bearer ", "");
+    const apiKeyPrefix = getEnv("API_KEY_PREFIX", "cal_");
+    const source = selectThrottleTracker({
+      routeChecksCredentials,
+      bearer,
+      bearerIsApiKey: !!bearer && isApiKey(bearer, apiKeyPrefix),
+      oauthClientId: request.get(X_CAL_CLIENT_ID),
+      hasOAuthClientSecret: !!request.get(X_CAL_SECRET_KEY),
+      clientAddress: resolveClientAddress({
+        headers: request?.headers,
+        ip: request.ip,
+        trustCloudflareHeader: process.env.API_TRUST_CF_CONNECTING_IP === "true",
+      }),
+    });
+
+    switch (source.kind) {
+      case "api_key":
+        return `api_key_${sha256Hash(stripApiKey(source.value, apiKeyPrefix))}`;
+      case "access_token":
+        return `access_token_${sha256Hash(source.value)}`;
+      case "oauth_client":
+        return `oauth_client_${sha256Hash(source.value)}`;
+      case "ip":
+        return `ip_${sha256Hash(source.value)}`;
+      default:
+        this.logger.verbose(`no tracker found: ${request.url}`);
+        return "unknown";
     }
-
-    const oauthClientId = request.get(X_CAL_CLIENT_ID);
-
-    if (oauthClientId) {
-      return `oauth_client_${sha256Hash(oauthClientId)}`;
-    }
-
-    if (IP) {
-      return `ip_${sha256Hash(IP.toString())}`;
-    }
-
-    this.logger.verbose(`no tracker found: ${request.url}`);
-    return "unknown";
   }
 }

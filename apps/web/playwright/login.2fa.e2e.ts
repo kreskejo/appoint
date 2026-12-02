@@ -1,9 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
-import { authenticator } from "otplib";
 
 import { symmetricDecrypt } from "@calcom/lib/crypto";
-import { totpAuthenticatorCheck } from "@calcom/lib/totp";
+import { totpAuthenticatorCheck, totpAuthenticatorGenerate } from "@calcom/lib/totp";
 import { prisma } from "@calcom/prisma";
 
 import { test } from "./lib/fixtures";
@@ -15,7 +14,7 @@ test.describe.configure({ mode: "parallel" });
 
 // a test to logout requires both a successful login as logout, to prevent
 // a doubling of tests failing on logout & logout, we can group them.
-test.describe("2FA Tests", async () => {
+test.describe("2FA Tests", () => {
   test.afterEach(async ({ users }) => {
     await users.deleteAll();
   });
@@ -40,7 +39,8 @@ test.describe("2FA Tests", async () => {
        * Try a wrong code and test that wrong code is rejected.
        */
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      await fillOtp({ page, secret: "123456", noRetry: true });
+      // A well-formed secret that is not the user's, so the code it gives is wrong.
+      await fillOtp({ page, secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", noRetry: true });
       await expect(page.locator('[data-testid="error-submitting-code"]')).toBeVisible();
 
       await removeOtpInput(page);
@@ -169,11 +169,11 @@ async function removeOtpInput(page: Page) {
 }
 
 async function fillOtp({ page, secret, noRetry }: { page: Page; secret: string; noRetry?: boolean }) {
-  let token = authenticator.generate(secret);
+  let token = totpAuthenticatorGenerate(secret);
   if (!noRetry && !totpAuthenticatorCheck(token, secret)) {
     console.log("Token expired, Renerating.");
     // Maybe token was just about to expire, try again just once more
-    token = authenticator.generate(secret);
+    token = totpAuthenticatorGenerate(secret);
   }
   await page.locator('input[name="2fa1"]').waitFor({ state: "visible", timeout: 60_000 });
   await page.fill('input[name="2fa1"]', token[0]);

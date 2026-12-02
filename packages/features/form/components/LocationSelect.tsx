@@ -1,4 +1,5 @@
-import type { GroupBase, Props, SingleValue } from "react-select";
+import { useMemo } from "react";
+import type { GroupBase, OptionProps, Props, SingleValue, SingleValueProps } from "react-select";
 import { components } from "react-select";
 
 import type { EventLocationType } from "@calcom/app-store/locations";
@@ -90,6 +91,40 @@ export default function LocationSelect({
       option?: string;
     };
   };
+  // react-select takes components by reference. Memoised, they stay the same components between renders
+  // and are only rebuilt when the class names change.
+  const selectComponents = useMemo(
+    () => ({
+      // biome-ignore lint/correctness/noComponentHookFactories: needs customClassNames; identity is kept stable by useMemo
+      Option: (optionProps: OptionProps<LocationOption, false, GroupOptionType>) => (
+        <components.Option {...optionProps}>
+          <div data-testid={`location-select-item-${optionProps.data.value}`}>
+            <OptionWithIcon
+              icon={optionProps.data.icon}
+              label={optionProps.data.label}
+              value={optionProps.data.value}
+              customClassNames={customClassNames}
+            />
+          </div>
+        </components.Option>
+      ),
+      // biome-ignore lint/correctness/noComponentHookFactories: needs customClassNames; identity is kept stable by useMemo
+      SingleValue: (valueProps: SingleValueProps<LocationOption, false, GroupOptionType>) => (
+        <components.SingleValue {...valueProps}>
+          <div data-testid={`location-select-item-${valueProps.data.value}`}>
+            <OptionWithIcon
+              icon={valueProps.data.icon}
+              label={valueProps.data.label}
+              value={valueProps.data.value}
+              customClassNames={customClassNames}
+            />
+          </div>
+        </components.SingleValue>
+      ),
+    }),
+    [customClassNames]
+  );
+
   return (
     <Select<LocationOption>
       name="location"
@@ -99,36 +134,7 @@ export default function LocationSelect({
         ...propsInnerClassNames,
         option: classNames("mb-1 last:mb-0", propsInnerClassNames?.option),
       }}
-      components={{
-        Option: (props) => {
-          return (
-            <components.Option {...props}>
-              <div data-testid={`location-select-item-${props.data.value}`}>
-                <OptionWithIcon
-                  icon={props.data.icon}
-                  label={props.data.label}
-                  value={props.data.value}
-                  customClassNames={customClassNames}
-                />
-              </div>
-            </components.Option>
-          );
-        },
-        SingleValue: (props) => {
-          return (
-            <components.SingleValue {...props}>
-              <div data-testid={`location-select-item-${props.data.value}`}>
-                <OptionWithIcon
-                  icon={props.data.icon}
-                  label={props.data.label}
-                  value={props.data.value}
-                  customClassNames={customClassNames}
-                />
-              </div>
-            </components.SingleValue>
-          );
-        },
-      }}
+      components={selectComponents}
       formatOptionLabel={(e, d) => (
         <div className="flex items-center gap-3">
           {e.icon && !isPlatform && (

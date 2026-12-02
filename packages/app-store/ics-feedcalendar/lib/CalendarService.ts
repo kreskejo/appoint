@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/triple-slash-reference */
 /// <reference path="../../../types/ical.d.ts"/>
 
+import { safeFetch } from "@calcom/lib/ssrfSafeFetch";
 import process from "node:process";
 import dayjs from "@calcom/dayjs";
 import { symmetricDecrypt } from "@calcom/lib/crypto";
@@ -38,7 +39,67 @@ const applyTravelDuration = (event: ICAL.Event, seconds: number) => {
   return event;
 };
 
+const pad = (value: number) => String(value).padStart(2, "0");
+
+// Feeds such as Proton's name a TZID without defining it in a VTIMEZONE. The offset is read at the event's own
+// wall-clock time, so one zone is never reused for another TZID or for the other side of a DST change.
+const buildFallbackVtimezone = (tzid: string, wallTime: ICAL.Time) => {
+  const wallClock = `${wallTime.year}-${pad(wallTime.month)}-${pad(wallTime.day)}T${pad(wallTime.hour)}:${pad(
+    wallTime.minute
+  )}:${pad(wallTime.second)}`;
+  const offset = dayjs.tz(wallClock, tzid).format("Z");
+
+  const timezoneComp = new ICAL.Component("vtimezone");
+  timezoneComp.addPropertyWithValue("tzid", tzid);
+  const standard = new ICAL.Component("standard");
+  standard.addPropertyWithValue("tzoffsetfrom", offset);
+  standard.addPropertyWithValue("tzoffsetto", offset);
+  standard.addPropertyWithValue("dtstart", "1601-01-01T00:00:00");
+  timezoneComp.addSubcomponent(standard);
+  return timezoneComp;
+};
+
 const CALENDSO_ENCRYPTION_KEY = process.env.CALENDSO_ENCRYPTION_KEY || "";
+const ICS_FETCH_TIMEOUT_MS = 10_000;
+const ICS_MAX_REDIRECTS = 5;
+
+// Feeds are served by hosts the user names and are expanded on the request thread of every
+// availability lookup, so the work one lookup can cause is bounded as a whole, not only per event.
+export const ICS_MAX_FEEDS = 20;
+export const ICS_MAX_FEED_BYTES = 10 * 1024 * 1024;
+export const ICS_MAX_EVENTS_PER_LOOKUP = 20_000;
+export const ICS_MAX_OCCURRENCES_PER_LOOKUP = 50_000;
+export const ICS_EXPANSION_TIME_BUDGET_MS = 5_000;
+
+export class IcsFeedLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "IcsFeedLimitError";
+  }
+}
+
+/**
+ * Feed URLs are supplied by users and fetched by the server on every availability lookup. safeFetch
+ * checks the address of every connection it opens (also after a redirect and whatever the name
+ * resolves to at that moment), follows a bounded number of redirects and caps the response size.
+ */
+const fetchFeed = async (feedUrl: string): Promise<string> => {
+  const response = await safeFetch(
+    feedUrl,
+    { signal: AbortSignal.timeout(ICS_FETCH_TIMEOUT_MS) },
+    {
+      timeoutMs: ICS_FETCH_TIMEOUT_MS,
+      maxRedirects: ICS_MAX_REDIRECTS,
+      maxResponseBytes: ICS_MAX_FEED_BYTES,
+      context: "ics-feed",
+    }
+  );
+  const text = await response.text();
+  if (text.length > ICS_MAX_FEED_BYTES) {
+    throw new IcsFeedLimitError("ICS feed is too large");
+  }
+  return text;
+};
 
 class ICSFeedCalendarService implements Calendar {
   private urls: string[] = [];
@@ -46,7 +107,7 @@ class ICSFeedCalendarService implements Calendar {
 
   constructor(credential: CredentialPayload) {
     const { urls } = JSON.parse(symmetricDecrypt(credential.key as string, CALENDSO_ENCRYPTION_KEY));
-    this.urls = urls;
+    this.urls = (Array.isArray(urls) ? urls : []).filter((url) => typeof url === "string").slice(0, ICS_MAX_FEEDS);
   }
 
   createEvent(_event: CalendarEvent, _credentialId: number): Promise<NewCalendarEventType> {
@@ -83,11 +144,14 @@ class ICSFeedCalendarService implements Calendar {
   }
 
   fetchCalendars = async (): Promise<{ url: string; vcalendar: ICAL.Component }[]> => {
-    const reqPromises = await Promise.allSettled(this.urls.map((x) => fetch(x).then((y) => [x, y])));
-    const reqs = reqPromises
-      .filter((x) => x.status === "fulfilled")
-      .map((x) => (x as PromiseFulfilledResult<[string, Response]>).value);
-    const res = await Promise.all(reqs.map((x) => x[1].text().then((y) => [x[0], y])));
+    const reqPromises = await Promise.allSettled(
+      this.urls.map(async (url) => {
+        return [url, await fetchFeed(url)] as const;
+      })
+    );
+    const res = reqPromises
+      .filter((x): x is PromiseFulfilledResult<readonly [string, string]> => x.status === "fulfilled")
+      .map((x) => x.value);
     return res
       .map((x) => {
         try {
@@ -147,9 +211,25 @@ class ICSFeedCalendarService implements Calendar {
     const userTimeZone = userId ? await this.getUserTimezoneFromDB(userId) : "Europe/London";
     const events: { start: string; end: string; title: string }[] = [];
 
+    // One budget for the whole lookup, shared by all feeds and all events
+    const expansionStartedAt = Date.now();
+    let eventBudget = ICS_MAX_EVENTS_PER_LOOKUP;
+    let occurrenceBudget = ICS_MAX_OCCURRENCES_PER_LOOKUP;
+    const assertWithinTimeBudget = () => {
+      if (Date.now() - expansionStartedAt > ICS_EXPANSION_TIME_BUDGET_MS) {
+        throw new IcsFeedLimitError("ICS feeds take too long to expand");
+      }
+    };
+
     calendars.forEach(({ vcalendar }) => {
       const vevents = vcalendar.getAllSubcomponents("vevent");
       vevents.forEach((vevent) => {
+        eventBudget -= 1;
+        if (eventBudget < 0) {
+          throw new IcsFeedLimitError(`ICS feeds hold more than ${ICS_MAX_EVENTS_PER_LOOKUP} events`);
+        }
+        assertWithinTimeBudget();
+
         // if event status is free or transparent, DON'T return (unlike usual getAvailability)
         //
         // commented out because a lot of public ICS feeds that describe stuff like
@@ -171,44 +251,34 @@ class ICSFeedCalendarService implements Calendar {
         // Fix precedence: prioritize TZID from DTSTART property, then standalone TZID, then UTC, then fallback
         const tzid: string | undefined =
           tzidFromDtstart || vevent?.getFirstPropertyValue("tzid") || (isUTC ? "UTC" : timezone);
-        // In case of icalendar, when only tzid is available without vtimezone, we need to add vtimezone explicitly to take care of timezone diff
-        if (!vcalendar.getFirstSubcomponent("vtimezone")) {
-          const timezoneToUse = tzid || userTimeZone;
-          if (timezoneToUse) {
-            try {
-              const timezoneComp = new ICAL.Component("vtimezone");
-              timezoneComp.addPropertyWithValue("tzid", timezoneToUse);
-              const standard = new ICAL.Component("standard");
+        const definedVtimezone = tzid
+          ? vcalendar
+              .getAllSubcomponents("vtimezone")
+              .find((vtimezoneComp) => vtimezoneComp.getFirstPropertyValue("tzid") === tzid)
+          : undefined;
+        const feedHasVtimezone = !!vcalendar.getFirstSubcomponent("vtimezone");
+        let fallbackTzid: string | undefined = definedVtimezone
+          ? undefined
+          : tzid || (feedHasVtimezone ? undefined : userTimeZone);
 
-              // get timezone offset
-              const tzoffsetfrom = dayjs(event.startDate.toJSDate()).tz(timezoneToUse).format("Z");
-              const tzoffsetto = dayjs(event.endDate.toJSDate()).tz(timezoneToUse).format("Z");
-
-              // set timezone offset
-              standard.addPropertyWithValue("tzoffsetfrom", tzoffsetfrom);
-              standard.addPropertyWithValue("tzoffsetto", tzoffsetto);
-              // provide a standard dtstart
-              standard.addPropertyWithValue("dtstart", "1601-01-01T00:00:00");
-              timezoneComp.addSubcomponent(standard);
-              vcalendar.addSubcomponent(timezoneComp);
-            } catch (e) {
-              // Adds try-catch to ensure the code proceeds when Apple Calendar provides non-standard TZIDs
-              console.log("error in adding vtimezone", e);
-            }
-          } else {
-            console.error("No timezone found");
+        if (fallbackTzid) {
+          // Checked once per event so a zone name that is not an IANA zone is logged once, not once per occurrence.
+          try {
+            buildFallbackVtimezone(fallbackTzid, event.startDate);
+          } catch (e) {
+            // Adds try-catch to ensure the code proceeds when Apple Calendar provides non-standard TZIDs
+            console.log("error in adding vtimezone", e);
+            fallbackTzid = undefined;
           }
+        } else if (!definedVtimezone && !feedHasVtimezone) {
+          console.error("No timezone found");
         }
 
-        let vtimezone = null;
-        if (tzid) {
-          const allVtimezones = vcalendar.getAllSubcomponents("vtimezone");
-          vtimezone = allVtimezones.find((vtz) => vtz.getFirstPropertyValue("tzid") === tzid);
-        }
-
-        if (!vtimezone) {
-          vtimezone = vcalendar.getFirstSubcomponent("vtimezone");
-        }
+        const getVtimezone = (wallTime: ICAL.Time) => {
+          if (definedVtimezone) return definedVtimezone;
+          if (fallbackTzid) return buildFallbackVtimezone(fallbackTzid, wallTime);
+          return vcalendar.getFirstSubcomponent("vtimezone");
+        };
 
         // mutate event to consider travel time
         applyTravelDuration(event, getTravelDurationInSeconds(vevent));
@@ -223,6 +293,9 @@ class ICSFeedCalendarService implements Calendar {
           const start = dayjs(dateFrom);
           const end = dayjs(dateTo);
           const startDate = ICAL.Time.fromDateTimeString(startISOString);
+          // ical.js 2 reads the trailing Z as UTC. The clock values below are the event's own wall-clock time,
+          // so the iteration start has to live in the event's zone, otherwise every occurrence is taken as UTC.
+          startDate.zone = event.startDate.zone;
           startDate.hour = event.startDate.hour;
           startDate.minute = event.startDate.minute;
           startDate.second = event.startDate.second;
@@ -240,6 +313,13 @@ class ICSFeedCalendarService implements Calendar {
             (current = iterator.next())
           ) {
             maxIterations -= 1;
+            occurrenceBudget -= 1;
+            if (occurrenceBudget < 0) {
+              throw new IcsFeedLimitError(
+                `ICS feeds expand to more than ${ICS_MAX_OCCURRENCES_PER_LOOKUP} occurrences`
+              );
+            }
+            assertWithinTimeBudget();
 
             try {
               // @see https://github.com/mozilla-comm/ical.js/issues/514
@@ -253,8 +333,9 @@ class ICSFeedCalendarService implements Calendar {
             // do not mix up caldav and icalendar! For the recurring events here, the timezone
             // provided is relevant, not as pointed out in https://datatracker.ietf.org/doc/html/rfc4791#section-9.6.5
             // where recurring events are always in utc (in caldav!). Thus, apply the time zone here.
-            if (vtimezone) {
-              const zone = new ICAL.Timezone(vtimezone);
+            const occurrenceVtimezone = getVtimezone(currentEvent.startDate);
+            if (occurrenceVtimezone) {
+              const zone = new ICAL.Timezone(occurrenceVtimezone);
               currentEvent.startDate = currentEvent.startDate.convertToZone(zone);
               currentEvent.endDate = currentEvent.endDate.convertToZone(zone);
             }
@@ -274,6 +355,7 @@ class ICSFeedCalendarService implements Calendar {
           return;
         }
 
+        const vtimezone = getVtimezone(event.startDate);
         if (vtimezone) {
           const zone = new ICAL.Timezone(vtimezone);
           event.startDate = event.startDate.convertToZone(zone);

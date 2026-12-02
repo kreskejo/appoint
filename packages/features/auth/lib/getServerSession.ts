@@ -1,3 +1,4 @@
+import { getEffectiveSessionRole } from "@calcom/features/auth/lib/adminSecurity";
 import { UserRepository } from "@calcom/features/users/repositories/UserRepository";
 import { getUserAvatarUrl } from "@calcom/lib/getAvatarUrl";
 import logger from "@calcom/lib/logger";
@@ -19,11 +20,45 @@ class DeploymentRepository {
 }
 
 const log = logger.getSubLogger({ prefix: ["getServerSession"] });
+
+/**
+ * How long a session may be served from memory without looking at the user row again. It bounds how
+ * long a revoked session, a lost admin requirement or a changed role keeps working.
+ */
+const SESSION_CACHE_TTL_MS = 30_000;
 /**
  * Stores the session in memory using the stringified token as the key.
  *
  */
-const CACHE = new LRUCache<string, Session>({ max: 1000 });
+const CACHE = new LRUCache<string, { session: Session; cachedAt: number }>({ max: 1000 });
+
+/**
+ * A session token is refused when it was issued before the user's sessions were invalidated (password
+ * reset or change). Tokens from before `signedInAt` existed count as issued at time zero: they stay
+ * valid until the first invalidation and are refused after it.
+ */
+export function isSessionRevoked(
+  token: { signedInAt?: unknown },
+  user: { sessionsInvalidatedAt?: Date | null }
+): boolean {
+  if (!user.sessionsInvalidatedAt) return false;
+  const signedInAt = typeof token.signedInAt === "number" ? token.signedInAt : 0;
+  return signedInAt < user.sessionsInvalidatedAt.getTime();
+}
+
+/**
+ * Signs the user out everywhere: every session token issued up to now is refused from here on. Other
+ * server processes follow within `SESSION_CACHE_TTL_MS`.
+ */
+export async function invalidateUserSessions(userId: number) {
+  await prisma.user.update({ where: { id: userId }, data: { sessionsInvalidatedAt: new Date() } });
+  clearSessionCache();
+}
+
+/** Drops the sessions kept in this process, so a change to a user row takes effect at once here. */
+export function clearSessionCache() {
+  CACHE.clear();
+}
 
 /**
  * This is a slimmed down version of the `getServerSession` function from
@@ -54,11 +89,11 @@ export async function getServerSession(options: {
     return null;
   }
 
-  const cachedSession = CACHE.get(JSON.stringify(token));
+  const cached = CACHE.get(JSON.stringify(token));
 
-  if (cachedSession) {
-    log.debug("Returning cached session", safeStringify(cachedSession));
-    return cachedSession;
+  if (cached && Date.now() - cached.cachedAt < SESSION_CACHE_TTL_MS) {
+    log.debug("Returning cached session", safeStringify(cached.session));
+    return cached.session;
   }
 
   const userId = token.sub ? Number(token.sub) : null;
@@ -74,6 +109,11 @@ export async function getServerSession(options: {
 
   if (!userFromDb) {
     log.warn("No user found for valid token", { userId });
+    return null;
+  }
+
+  if (isSessionRevoked(token, userFromDb)) {
+    log.debug("Session was issued before the user's sessions were invalidated", { userId });
     return null;
   }
 
@@ -110,7 +150,9 @@ export async function getServerSession(options: {
       emailVerified: user.emailVerified,
       email_verified: user.emailVerified !== null,
       completedOnboarding: user.completedOnboarding,
-      role: user.role,
+      // Not the stored role: an admin without strong password and 2FA is INACTIVE_ADMIN for the server
+      // too, not only in what the browser shows.
+      role: getEffectiveSessionRole({ user: userFromDb, tokenRole: token.role }),
       image: getUserAvatarUrl({
         avatarUrl: user.avatarUrl,
       }),
@@ -144,7 +186,7 @@ export async function getServerSession(options: {
     }
   }
 
-  CACHE.set(JSON.stringify(token), session);
+  CACHE.set(JSON.stringify(token), { session, cachedAt: Date.now() });
 
   log.debug("Returned session", safeStringify(session));
   return session;

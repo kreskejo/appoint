@@ -167,9 +167,12 @@ export async function handleConfirmation(args: {
   if (recurringEventId) {
     // The booking to confirm is a recurring event and comes from /booking/recurring, proceeding to mark all related
     // bookings as confirmed. Prisma updateMany does not support relations, so doing this in two steps for now.
+    // Scoped to the event type of the booking that is being confirmed: the series id alone must not reach
+    // pending bookings of other event types or hosts.
     const unconfirmedRecurringBookings = await prisma.booking.findMany({
       where: {
         recurringEventId,
+        eventTypeId: booking.eventTypeId,
         status: BookingStatus.PENDING,
       },
     });

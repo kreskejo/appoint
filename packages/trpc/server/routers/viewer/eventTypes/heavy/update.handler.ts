@@ -16,6 +16,9 @@ import { Prisma } from "@calcom/prisma/client";
 import { EventTypeAutoTranslatedField, RRTimestampBasis, SchedulingType } from "@calcom/prisma/enums";
 import { eventTypeLocations } from "@calcom/prisma/zod-utils";
 import { TRPCError } from "@trpc/server";
+import { assertAnalyticsUrlsAllowed } from "../assertAnalyticsUrlsAllowed";
+import { assertCustomEventNameIsValid, assertEventTextLimits } from "../assertEventTextLimits";
+import { assertRedirectUrlsAreHttp } from "../assertRedirectUrlsAreHttp";
 import type { GetServerSidePropsContext, NextApiResponse } from "next";
 import type { TrpcSessionUser } from "../../../../types";
 import { setDestinationCalendarHandler } from "../../../viewer/calendars/setDestinationCalendar.handler";
@@ -25,6 +28,7 @@ import {
   handleCustomInputs,
   handlePeriodType,
 } from "../util";
+import { assertUpdateReferencesAllowed, listAssignableUserIds } from "./referenceGuards";
 import type { TUpdateInputSchema } from "./update.schema";
 
 const isUrlScanningEnabled = (..._args: unknown[]) => false;
@@ -92,8 +96,22 @@ export const updateHandler = async ({ ctx, input }: UpdateOptions) => {
     calVideoSettings,
     hostGroups,
     enablePerHostLocations,
+    // Never written by an update, only compared with the stored values (assertUpdateReferencesAllowed).
+    teamId: _teamId,
+    parentId: _parentId,
+    profileId: _profileId,
+    createdAt: _createdAt,
+    updatedAt: _updatedAt,
     ...rest
   } = input;
+
+  // API v2 calls this handler directly, without the input schema, so the check is repeated here.
+  assertRedirectUrlsAreHttp({
+    successRedirectUrl: rest.successRedirectUrl,
+    redirectUrlOnExit: calVideoSettings?.redirectUrlOnExit,
+  });
+  assertAnalyticsUrlsAllowed(input.metadata);
+  assertEventTextLimits(input);
 
   const eventType = await ctx.prisma.eventType.findUniqueOrThrow({
     where: { id },
@@ -101,6 +119,8 @@ export const updateHandler = async ({ ctx, input }: UpdateOptions) => {
       title: true,
       locations: true,
       description: true,
+      eventName: true,
+      bookingFields: true,
       seatsPerTimeSlot: true,
       recurringEvent: true,
       maxActiveBookingsPerBooker: true,
@@ -179,6 +199,16 @@ export const updateHandler = async ({ ctx, input }: UpdateOptions) => {
   if (input.teamId && eventType.team?.id && input.teamId !== eventType.team.id) {
     throw new TRPCError({ code: "UNAUTHORIZED" });
   }
+
+  assertCustomEventNameIsValid({
+    eventName: input.eventName,
+    storedEventName: eventType.eventName,
+    bookingFields: input.bookingFields ?? eventType.bookingFields,
+  });
+
+  // Team, parent, profile, hosts, users, children, schedules and app credentials named by the input
+  // must fit the stored event type and the caller. API v2 calls this handler directly as well.
+  await assertUpdateReferencesAllowed({ prisma: ctx.prisma, userId: ctx.user.id, input });
 
   const finalSeatsPerTimeSlot =
     seatsPerTimeSlot === undefined ? eventType.seatsPerTimeSlot : seatsPerTimeSlot;
@@ -454,10 +484,10 @@ export const updateHandler = async ({ ctx, input }: UpdateOptions) => {
   let hostLocationDeletions: { userId: number; eventTypeId: number }[] = [];
 
   if (teamId && hosts) {
-    // check if all hosts can be assigned (memberships that have accepted invite)
-    const teamMemberIds = await membershipRepo.listAcceptedTeamMemberIds({ teamId });
-    const teamMemberIdSet = new Set(teamMemberIds);
-    if (!hosts.every((host) => teamMemberIdSet.has(host.userId)) && !eventType.team?.parentId) {
+    // check if all hosts can be assigned (memberships that have accepted invite); for a team inside an
+    // organization accepted members of that organization count as well
+    const teamMemberIdSet = await listAssignableUserIds(ctx.prisma, [teamId, eventType.team?.parentId]);
+    if (!hosts.every((host) => teamMemberIdSet.has(host.userId))) {
       throw new TRPCError({
         code: "FORBIDDEN",
       });
@@ -731,7 +761,7 @@ export const updateHandler = async ({ ctx, input }: UpdateOptions) => {
 
   // Determine calVideoSettings to pass to children:
   // - If calVideoSettings provided in input, sync to children
-  // - If Cal Video location removed, delete from children (pass null)
+  // - If Appoint Video location removed, delete from children (pass null)
   // - Otherwise, leave children's settings untouched (pass undefined)
   let calVideoSettingsForChildren: typeof calVideoSettings | null | undefined;
   if (calVideoSettings !== undefined) {

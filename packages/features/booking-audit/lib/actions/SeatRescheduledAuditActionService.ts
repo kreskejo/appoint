@@ -118,8 +118,6 @@ export class SeatRescheduledAuditActionService implements IAuditActionService {
   }
 }
 
-export type SeatRescheduledAuditData = z.infer<typeof fieldsSchemaV1>;
-
 export type SeatRescheduledAuditDisplayData = {
   seatReferenceUid: string;
   attendeeEmail: string;

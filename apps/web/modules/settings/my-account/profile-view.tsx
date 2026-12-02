@@ -4,6 +4,7 @@ import { ErrorCode } from "@calcom/features/auth/lib/ErrorCode";
 import { Dialog } from "@calcom/features/components/controlled-dialog";
 import SettingsHeader from "@calcom/features/settings/appDir/SettingsHeader";
 import SectionBottomActions from "@calcom/features/settings/SectionBottomActions";
+import { BIO_MAX_LENGTH } from "@calcom/lib/bio";
 import { APP_NAME, FULL_NAME_LENGTH_MAX_LIMIT } from "@calcom/lib/constants";
 import { emailSchema } from "@calcom/lib/emailSchema";
 import { getUserAvatarUrl } from "@calcom/lib/getAvatarUrl";
@@ -39,6 +40,7 @@ import type React from "react";
 import type { BaseSyntheticEvent } from "react";
 import { useRef, useState } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
+import type { Resolver } from "react-hook-form";
 import { z } from "zod";
 import { CompanyEmailOrganizationBanner } from "./components/CompanyEmailOrganizationBanner";
 
@@ -153,8 +155,11 @@ const ProfileView = ({ user }: Props) => {
   };
 
   const confirmPasswordMutation = trpc.viewer.auth.verifyPassword.useMutation({
-    onSuccess() {
-      if (tempFormValues) updateProfileMutation.mutate(tempFormValues);
+    onSuccess(_data, variables) {
+      // The server checks the password again when it changes the address
+      if (tempFormValues) {
+        updateProfileMutation.mutate({ ...tempFormValues, currentPassword: variables.passwordInput });
+      }
       setConfirmPasswordOpen(false);
     },
     onError() {
@@ -524,7 +529,9 @@ const ProfileForm = ({
         }),
       }),
     email: emailSchema.toLowerCase(),
-    bio: z.string(),
+    bio: z.string().max(BIO_MAX_LENGTH, {
+      message: t("max_limit_allowed_hint", { limit: BIO_MAX_LENGTH }),
+    }),
     secondaryEmails: z.array(
       z.object({
         id: z.number(),
@@ -537,7 +544,7 @@ const ProfileForm = ({
 
   const formMethods = useForm<FormValues>({
     defaultValues,
-    resolver: zodResolver(profileFormSchema),
+    resolver: zodResolver(profileFormSchema) as unknown as Resolver<FormValues>,
   });
 
   const {
@@ -667,7 +674,7 @@ const ProfileForm = ({
                   key={field.itemId}
                   formMethods={formMethods}
                   formMethodFieldName={`secondaryEmails.${index}.email` as keyof FormValues}
-                  errorMessage={get(formMethods.formState.errors, `secondaryEmails.${index}.email.message`)}
+                  errorMessage={get(formMethods.formState.errors, `secondaryEmails.${index}.email.message`) ?? ""}
                   emailVerified={Boolean(field.emailVerified)}
                   emailPrimary={field.emailPrimary}
                   dataTestId={`profile-form-email-${index}`}
@@ -707,6 +714,9 @@ const ProfileForm = ({
             setFirstRender={setFirstRender}
             height="120px"
           />
+          {formMethods.formState.errors.bio?.message && (
+            <p className="text-error mt-2 text-sm">{formMethods.formState.errors.bio.message}</p>
+          )}
         </div>
         {usersAttributes && usersAttributes?.length > 0 && (
           <div className="mt-6 flex flex-col">

@@ -98,7 +98,7 @@ async function handler(input: CancelBookingInput, dependencies?: Dependencies) {
     allRemainingBookings,
     cancellationReason,
     seatReferenceUid,
-    cancelledBy,
+    cancelledBy: requestedCancelledBy,
     cancelSubsequentBookings,
     skipCancellationReasonValidation = false,
     skipCalendarSyncTaskCancellation = false,
@@ -150,8 +150,15 @@ async function handler(input: CancelBookingInput, dependencies?: Dependencies) {
     });
   }
 
-  const isCancellationUserHost =
-    bookingToDelete.userId === userId || bookingToDelete.user.email === cancelledBy;
+  // Who cancels is decided by the session, never by the free-text `cancelledBy` of the request: otherwise
+  // an attendee could name the host's address to skip a mandatory reason and be recorded as the host.
+  const isCancellationUserHost = bookingToDelete.userId === userId;
+  const cancelledBy =
+    !isCancellationUserHost &&
+    requestedCancelledBy &&
+    requestedCancelledBy.toLowerCase() === bookingToDelete.user.email.toLowerCase()
+      ? undefined
+      : requestedCancelledBy;
 
   const isReasonRequired = isCancellationReasonRequired(
     bookingToDelete.eventType?.requiresCancellationReason,
@@ -172,19 +179,32 @@ async function handler(input: CancelBookingInput, dependencies?: Dependencies) {
     });
   }
 
-  // If the booking is a seated event and there is no seatReferenceUid we should validate that logged in user is host
-  if (bookingToDelete.eventType?.seatsPerTimeSlot && !seatReferenceUid) {
-    const userIsHost = bookingToDelete.eventType.hosts.find((host) => {
-      if (host.user.id === userId) return true;
-    });
-
-    const userIsOwnerOfEventType = bookingToDelete.eventType.owner?.id === userId;
-
-    if (!userIsHost && !userIsOwnerOfEventType) {
-      throw new HttpError({
-        statusCode: 401,
-        message: "User not a host of this event",
+  // A seated booking is shared by all seat holders. Without a seat reference only a host may cancel it; with
+  // one, the reference has to be a seat of this very booking - any other string must not open the path that
+  // cancels the whole booking.
+  if (bookingToDelete.eventType?.seatsPerTimeSlot) {
+    if (seatReferenceUid) {
+      const isSeatOfBooking = bookingToDelete.seatsReferences.some(
+        (reference) => reference.referenceUid === seatReferenceUid
+      );
+      if (!isSeatOfBooking) {
+        throw new HttpError({ statusCode: 400, message: "User not a part of this booking" });
+      }
+    } else {
+      const userIsHost = bookingToDelete.eventType.hosts.find((host) => {
+        if (host.user.id === userId) return true;
       });
+
+      // `!!userId`: without a signed-in user nobody is "the owner" (undefined === undefined on event types
+      // that have no owner must not count as a match).
+      const userIsOwnerOfEventType = !!userId && bookingToDelete.eventType.owner?.id === userId;
+
+      if (!userIsHost && !userIsOwnerOfEventType) {
+        throw new HttpError({
+          statusCode: 401,
+          message: "User not a host of this event",
+        });
+      }
     }
   }
 
@@ -233,7 +253,7 @@ async function handler(input: CancelBookingInput, dependencies?: Dependencies) {
   const attendeesList = await Promise.all(attendeesListPromises);
   const tOrganizer = await getTranslation(organizer.locale ?? "en", "common");
 
-  const bookerUrl = process.env.NEXT_PUBLIC_WEBAPP_URL || "https://app.cal.com";
+  const bookerUrl = process.env.NEXT_PUBLIC_WEBAPP_URL || "http://localhost:3000";
 
   const evt: CalendarEvent = {
     bookerUrl,
@@ -364,9 +384,12 @@ async function handler(input: CancelBookingInput, dependencies?: Dependencies) {
     const recurringEventId = bookingToDelete.recurringEventId;
     const gte = cancelSubsequentBookings ? bookingToDelete.startTime : new Date();
     // Proceed to mark as cancelled all remaining recurring events instances (greater than or equal to right now)
+    // The series id alone is not a safe scope (it used to be chosen by the booker); only bookings of the
+    // same event type belong to this series.
     await bookingRepository.updateMany({
       where: {
         recurringEventId,
+        eventTypeId: bookingToDelete.eventTypeId,
         startTime: {
           gte,
         },
@@ -380,8 +403,12 @@ async function handler(input: CancelBookingInput, dependencies?: Dependencies) {
     const allUpdatedBookings = await bookingRepository.findManyIncludeReferences({
       where: {
         recurringEventId: bookingToDelete.recurringEventId,
+        eventTypeId: bookingToDelete.eventTypeId,
         startTime: {
-          gte: new Date(),
+          // Use the same lower bound as the cancel query above. Hardcoding new Date() here pulled in
+          // earlier, still-active occurrences when cancelling "this and following", so their scheduled
+          // triggers (reminders/webhooks) were cleaned up even though those bookings were not cancelled.
+          gte,
         },
       },
     });
@@ -442,7 +469,7 @@ async function handler(input: CancelBookingInput, dependencies?: Dependencies) {
   );
 
   // Skip calendar event deletion when cancellation comes from a calendar subscription webhook
-  // to avoid infinite loops (Google/Office365 → Cal.diy → Google/Office365 → ...)
+  // to avoid infinite loops (Google/Office365 → Appoint → Google/Office365 → ...)
   if (!skipCalendarSyncTaskCancellation) {
     try {
       const bookingToDeleteEventTypeMetadataParsed = eventTypeMetaDataSchemaWithTypedApps.safeParse(

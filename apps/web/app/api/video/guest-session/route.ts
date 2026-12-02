@@ -13,6 +13,7 @@ import { getCalVideoReference } from "@calcom/features/get-cal-video-reference";
 import { VideoCallGuestRepository } from "@calcom/features/video-call-guest/repositories/VideoCallGuestRepository";
 import prisma from "@calcom/prisma";
 import { validateCsrfToken } from "@calcom/web/lib/validateCsrfToken";
+import { readRequestJson } from "app/api/parseRequestData";
 
 const videoCallGuestWithCsrfSchema = z.object({
   bookingUid: z.string(),
@@ -24,7 +25,7 @@ const videoCallGuestWithCsrfSchema = z.object({
 async function handler(req: NextRequest) {
   let appDirRequestBody;
   try {
-    appDirRequestBody = await req.json();
+    appDirRequestBody = await readRequestJson(req);
   } catch {
     return NextResponse.json({ success: false, message: "Invalid JSON" }, { status: 400 });
   }

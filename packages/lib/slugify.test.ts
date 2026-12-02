@@ -55,8 +55,4 @@ describe("slugify", () => {
     expect(slugify("📚🕯️")).toEqual("");
   });
 
-  it.skip("should remove unicode", () => {
-    expect(slugify("Hello ®️ There")).toEqual("hello-there");
-    expect(slugify("®️")).toEqual("");
-  });
 });

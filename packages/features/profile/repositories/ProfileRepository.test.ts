@@ -1,5 +1,4 @@
 import prismock from "@calcom/testing/lib/__mocks__/prisma";
-import type { Prisma } from "@calcom/prisma/client";
 import { MembershipRole } from "@calcom/prisma/enums";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LookupTarget, ProfileRepository } from "./ProfileRepository";

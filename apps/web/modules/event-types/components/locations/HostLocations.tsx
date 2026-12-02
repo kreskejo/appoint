@@ -3,7 +3,7 @@
 import { useSession } from "next-auth/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
-import type { CSSObjectWithLabel } from "react-select";
+import type { CSSObjectWithLabel, OptionProps, SingleValueProps } from "react-select";
 import { components } from "react-select";
 
 import { appStoreMetadata } from "@calcom/app-store/appStoreMetaData";
@@ -33,6 +33,30 @@ import { showToast } from "@calcom/ui/components/toast";
 
 import type { FormValues, Host, HostLocation } from "@calcom/features/eventtypes/lib/types";
 import type { TLocationOptions } from "./Locations";
+
+type MassLocationOption = { value: string; label: string | null; icon: string | undefined };
+
+const MassLocationOptionWithIcon = ({ icon, label }: { icon?: string; label: string | null }) => (
+  <div className="flex items-center gap-3">
+    {icon && <img src={icon} alt="" className={`h-4 w-4 ${invertLogoOnDark(icon)}`} />}
+    <span>{label}</span>
+  </div>
+);
+
+// react-select takes components by reference. They are defined once here, so the menu is not rebuilt on
+// every render of the dialog.
+const massLocationSelectComponents = {
+  Option: (props: OptionProps<MassLocationOption, false>) => (
+    <components.Option {...props}>
+      <MassLocationOptionWithIcon icon={props.data.icon} label={props.data.label} />
+    </components.Option>
+  ),
+  SingleValue: (props: SingleValueProps<MassLocationOption, false>) => (
+    <components.SingleValue {...props}>
+      <MassLocationOptionWithIcon icon={props.data.icon} label={props.data.label} />
+    </components.SingleValue>
+  ),
+};
 
 type HostWithLocationOptions = {
   userId: number;
@@ -488,13 +512,6 @@ const MassApplyLocationDialog = ({ isOpen, onClose, onApply, isApplying }: MassA
     ? { value: selectedOption.value, label: selectedTranslatedLabel, icon: selectedOption.icon }
     : null;
 
-  const OptionWithIcon = ({ icon, label }: { icon?: string; label: string | null }) => (
-    <div className="flex items-center gap-3">
-      {icon && <img src={icon} alt="" className={`h-4 w-4 ${invertLogoOnDark(icon)}`} />}
-      <span>{label}</span>
-    </div>
-  );
-
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
       <DialogContent>
@@ -510,18 +527,7 @@ const MassApplyLocationDialog = ({ isOpen, onClose, onApply, isApplying }: MassA
               }}
               options={selectOptions}
               className="w-full"
-              components={{
-                Option: (props) => (
-                  <components.Option {...props}>
-                    <OptionWithIcon icon={props.data.icon} label={props.data.label} />
-                  </components.Option>
-                ),
-                SingleValue: (props) => (
-                  <components.SingleValue {...props}>
-                    <OptionWithIcon icon={props.data.icon} label={props.data.label} />
-                  </components.SingleValue>
-                ),
-              }}
+              components={massLocationSelectComponents}
             />
           </div>
           {needsInput && eventLocationType && (
@@ -582,7 +588,7 @@ const LocationInputField = ({ eventLocationType, inputValue, setInputValue }: Lo
 };
 
 const useFetchMoreOnScroll = (
-  containerRef: React.RefObject<HTMLDivElement>,
+  containerRef: React.RefObject<HTMLDivElement | null>,
   hasNextPage: boolean | undefined,
   isFetchingNextPage: boolean,
   fetchNextPage: () => void
@@ -656,7 +662,7 @@ type HostListProps = {
   locationOptions: TLocationOptions;
   eventTypeId: number;
   onLocationChange: (userId: number, location: HostLocation | null) => void;
-  containerRef: React.RefObject<HTMLDivElement>;
+  containerRef: React.RefObject<HTMLDivElement | null>;
   isLoading: boolean;
   isFetchingNextPage: boolean;
   onOpenMassApply: () => void;

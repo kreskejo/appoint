@@ -83,7 +83,7 @@ export const Badge = function Badge(props: BadgeProps) {
     className
   );
 
-  const Children = () => (
+  const renderChildren = () => (
     <>
       {withDot ? (
         <svg width="8" height="8" viewBox="0 0 8 8" fill="currentColor" data-testid="go-primitive-dot">
@@ -105,5 +105,5 @@ export const Badge = function Badge(props: BadgeProps) {
 
   const Wrapper = isButton ? "button" : "div";
 
-  return React.createElement(Wrapper, { ...passThroughProps, className: classes }, <Children />);
+  return React.createElement(Wrapper, { ...passThroughProps, className: classes }, renderChildren());
 };

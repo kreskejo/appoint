@@ -7,7 +7,6 @@ import {
 } from "@calcom/features/eventtypes/di/EventTypeService.container";
 import { getTranslation } from "@calcom/i18n/server";
 import { isPrismaObjOrUndefined } from "@calcom/lib/isPrismaObj";
-import logger from "@calcom/lib/logger";
 import { getTimeFormatStringFromUserTimeFormat } from "@calcom/lib/timeFormat";
 import { prisma } from "@calcom/prisma";
 import { BookingStatus } from "@calcom/prisma/enums";
@@ -206,7 +205,9 @@ export const Handler = async ({ ctx, input }: Options) => {
   const evt: CalendarEvent = {
     type: updatedBooking?.eventType?.slug as string,
     title: updatedBooking.title,
-    description: updatedBooking.description,
+    // Booking.description holds the booker's notes: text, not the HTML description of the event type
+    description: updatedBooking.eventType?.description,
+    additionalNotes: updatedBooking.description,
     ...getCalEventResponses({
       bookingFields: eventType?.bookingFields ?? null,
       booking: updatedBooking,

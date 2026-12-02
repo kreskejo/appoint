@@ -18,7 +18,6 @@ describe("pagesAndRewritePaths", () => {
       "not-found",
       "reschedule",
       "settings",
-      "upgrade",
       "video",
       "bookings",
       "event-types",

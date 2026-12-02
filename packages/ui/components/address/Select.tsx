@@ -9,6 +9,9 @@ export type SelectProps<
   Group extends GroupBase<Option> = GroupBase<Option>
 > = Props<Option, IsMulti, Group>;
 
+// react-select takes components by reference. Defined once here, so it is not a new component on each render.
+const NoIndicator = (): null => null;
+
 export const InputComponent = <Option, IsMulti extends boolean, Group extends GroupBase<Option>>({
   inputClassName,
   ...props
@@ -52,7 +55,7 @@ function Select<
       }}
       components={{
         ...components,
-        IndicatorSeparator: () => null,
+        IndicatorSeparator: NoIndicator,
         Input: InputComponent,
       }}
       className={className}
@@ -74,7 +77,7 @@ export function UnstyledSelect<
       isSearchable={false}
       theme={(theme) => ({ ...theme, borderRadius: 0, border: "none" })}
       components={{
-        IndicatorSeparator: () => null,
+        IndicatorSeparator: NoIndicator,
         Input: InputComponent,
       }}
       styles={{

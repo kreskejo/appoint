@@ -1,3 +1,4 @@
+import { timingSafeEqualStrings } from "@calcom/lib/crypto";
 import logger from "@calcom/lib/logger";
 import type { SelectedCalendar } from "@calcom/prisma/client";
 
@@ -75,18 +76,9 @@ export class Office365CalendarSubscriptionAdapter implements ICalendarSubscripti
   }
 
   async validate(request: Request): Promise<boolean> {
-    // validate handshake
-    let validationToken: string | null = null;
-    if (request?.url) {
-      try {
-        const urlObj = new URL(request.url);
-        validationToken = urlObj.searchParams.get("validationToken");
-      } catch (e) {
-        log.warn("Invalid request URL", { url: request.url });
-      }
-    }
-    if (validationToken) return true;
-
+    // The subscription handshake (?validationToken=) is answered by the route and never reaches
+    // this point as a notification. A request is valid only with the clientState of this instance;
+    // a validationToken in the URL does not replace it.
     // validate notifications
     const clientState =
       request?.headers?.get("clientState") ??
@@ -97,7 +89,7 @@ export class Office365CalendarSubscriptionAdapter implements ICalendarSubscripti
       log.warn("MICROSOFT_WEBHOOK_TOKEN missing");
       return false;
     }
-    if (clientState !== this.webhookToken) {
+    if (!timingSafeEqualStrings(clientState, this.webhookToken)) {
       log.warn("Invalid clientState");
       return false;
     }

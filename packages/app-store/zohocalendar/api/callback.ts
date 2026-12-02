@@ -14,6 +14,7 @@ import getAppKeysFromSlug from "../../_utils/getAppKeysFromSlug";
 import getInstalledAppPath from "../../_utils/getInstalledAppPath";
 import { decodeOAuthState } from "../../_utils/oauth/decodeOAuthState";
 import config from "../config.json";
+import { getZohoDomainSuffix } from "../lib/serverLocation";
 import type { ZohoAuthCredentials } from "../types/ZohoCalendar";
 import { appKeysSchema as zohoKeysSchema } from "../zod";
 
@@ -27,6 +28,9 @@ async function getHandler(req: NextApiRequest, res: NextApiResponse) {
   const { code, location } = req.query;
 
   const state = decodeOAuthState(req);
+  if (!state) {
+    return res.status(401).json({ message: "Invalid OAuth state" });
+  }
 
   if (code && typeof code !== "string") {
     res.status(400).json({ message: "`code` must be a string" });
@@ -53,19 +57,15 @@ async function getHandler(req: NextApiRequest, res: NextApiResponse) {
     code,
   };
 
-  let server_location;
-
-  if (location === "us") {
-    server_location = "com";
-  } else if (location === "au") {
-    server_location = "com.au";
-  } else {
-    server_location = location;
+  const server_location = getZohoDomainSuffix(location);
+  if (!server_location) {
+    res.status(400).json({ message: "`location` is not a Zoho data centre" });
+    return;
   }
 
   const query = stringify(params);
 
-  const response = await fetch(`${getOAuthBaseUrl(server_location || "com")}/token?${query}`, {
+  const response = await fetch(`${getOAuthBaseUrl(server_location)}/token?${query}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json; charset=utf-8",
@@ -76,7 +76,7 @@ async function getHandler(req: NextApiRequest, res: NextApiResponse) {
 
   if (!response.ok || responseBody.error) {
     log.error("get access_token failed", responseBody);
-    return res.redirect(`/apps/installed?error=${JSON.stringify(responseBody)}`);
+    return res.redirect(`/apps/installed?error=${encodeURIComponent(String(responseBody.error ?? "token_request_failed"))}`);
   }
 
   const key: ZohoAuthCredentials = {

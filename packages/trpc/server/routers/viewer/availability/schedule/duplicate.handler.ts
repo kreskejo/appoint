@@ -66,6 +66,8 @@ export const duplicateHandler = async ({ ctx, input }: DuplicateScheduleOptions)
 
     return { schedule: newSchedule };
   } catch (error) {
+    // A refusal raised above must stay a refusal instead of being reported as a server error.
+    if (error instanceof TRPCError) throw error;
     throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
   }
 };

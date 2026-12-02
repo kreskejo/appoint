@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 
-import { WEBAPP_URL, APP_NAME, COMPANY_NAME } from "@calcom/lib/constants";
+import { WEBAPP_URL, APP_NAME, COMPANY_NAME, helpUrl } from "@calcom/lib/constants";
 
 import { V2BaseEmailHtml, CallToAction } from "../components";
 
@@ -16,6 +16,7 @@ export const DailyVideoDownloadRecordingEmail = (
   props: DailyVideoDownloadRecordingEmailProps & Partial<React.ComponentProps<typeof V2BaseEmailHtml>>
 ) => {
   const image = `${WEBAPP_URL}/emails/logo.png`;
+  const recordingsHelpUrl = helpUrl("cal-video-recordings");
   return (
     <V2BaseEmailHtml
       subject={props.language("download_your_recording", {
@@ -88,10 +89,14 @@ export const DailyVideoDownloadRecordingEmail = (
       </div>
 
       <p style={{ fontWeight: 500, lineHeight: "20px", marginTop: "8px" }}>
-        {props.language("link_valid_for_12_hrs_description")}{" "}
-        <a href="https://cal.com/docs/enterprise-features/teams/cal-video-recordings">
-          {props.language("here")}
-        </a>
+        {recordingsHelpUrl ? (
+          <>
+            {props.language("link_valid_for_12_hrs_description")}{" "}
+            <a href={recordingsHelpUrl}>{props.language("here")}</a>
+          </>
+        ) : (
+          props.language("download_link_valid_for_12_hrs")
+        )}
       </p>
 
       <p style={{ fontWeight: 400, lineHeight: "24px", marginTop: "32px", marginBottom: "8px" }}>

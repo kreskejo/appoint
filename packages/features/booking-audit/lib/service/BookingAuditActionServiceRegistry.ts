@@ -1,65 +1,37 @@
 import type { IAuditActionService } from "../actions/IAuditActionService";
 import type { BookingAuditAction } from "../repository/IBookingAuditRepository";
 
-import { CreatedAuditActionService, type CreatedAuditData } from "../actions/CreatedAuditActionService";
-import { CancelledAuditActionService, type CancelledAuditData } from "../actions/CancelledAuditActionService";
+import { CreatedAuditActionService, } from "../actions/CreatedAuditActionService";
+import { CancelledAuditActionService, } from "../actions/CancelledAuditActionService";
 import {
   RescheduledAuditActionService,
-  type RescheduledAuditData,
 } from "../actions/RescheduledAuditActionService";
-import { AcceptedAuditActionService, type AcceptedAuditData } from "../actions/AcceptedAuditActionService";
+import { AcceptedAuditActionService, } from "../actions/AcceptedAuditActionService";
 import {
   RescheduleRequestedAuditActionService,
-  type RescheduleRequestedAuditData,
 } from "../actions/RescheduleRequestedAuditActionService";
 import {
   AttendeeAddedAuditActionService,
-  type AttendeeAddedAuditData,
 } from "../actions/AttendeeAddedAuditActionService";
 import {
   NoShowUpdatedAuditActionService,
-  type NoShowUpdatedAuditData,
 } from "../actions/NoShowUpdatedAuditActionService";
-import { RejectedAuditActionService, type RejectedAuditData } from "../actions/RejectedAuditActionService";
+import { RejectedAuditActionService, } from "../actions/RejectedAuditActionService";
 import {
   AttendeeRemovedAuditActionService,
-  type AttendeeRemovedAuditData,
 } from "../actions/AttendeeRemovedAuditActionService";
 import {
   ReassignmentAuditActionService,
-  type ReassignmentAuditData,
 } from "../actions/ReassignmentAuditActionService";
 import {
   LocationChangedAuditActionService,
-  type LocationChangedAuditData,
 } from "../actions/LocationChangedAuditActionService";
 import {
   SeatBookedAuditActionService,
-  type SeatBookedAuditData,
 } from "../actions/SeatBookedAuditActionService";
 import {
   SeatRescheduledAuditActionService,
-  type SeatRescheduledAuditData,
 } from "../actions/SeatRescheduledAuditActionService";
-
-/**
- * Union type for all audit action data types
- * Used for type-safe handling of action-specific data
- */
-export type AuditActionData =
-  | CreatedAuditData
-  | CancelledAuditData
-  | RescheduledAuditData
-  | AcceptedAuditData
-  | RescheduleRequestedAuditData
-  | AttendeeAddedAuditData
-  | NoShowUpdatedAuditData
-  | RejectedAuditData
-  | AttendeeRemovedAuditData
-  | ReassignmentAuditData
-  | LocationChangedAuditData
-  | SeatBookedAuditData
-  | SeatRescheduledAuditData;
 
 /**
  * BookingAuditActionServiceRegistry

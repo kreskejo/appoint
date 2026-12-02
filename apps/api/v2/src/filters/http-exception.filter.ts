@@ -1,5 +1,6 @@
 import { extractUserContext } from "@/lib/extract-user-context";
 import { filterReqHeaders } from "@/lib/filterReqHeaders";
+import { redactDeep, redactedJson, redactUrl } from "@/lib/redact";
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from "@nestjs/common";
 import { Request } from "express";
 
@@ -18,11 +19,18 @@ export class HttpExceptionFilter implements ExceptionFilter<HttpException> {
     const requestId = request.headers["X-Request-Id"] ?? "unknown-request-id";
     response.setHeader("X-Request-Id", requestId.toString());
     const userContext = extractUserContext(request);
-    this.logger.error(`Http Exception Filter: ${exception?.message}`, {
-      exception,
-      body: request.body,
+    // The exception's response repeats request input (validation errors do), so it is redacted like the
+    // body, and both are logged with a bounded length.
+    this.logger.error(`Http Exception Filter: ${redactDeep(exception?.message)}`, {
+      exception: {
+        name: exception.name,
+        status: statusCode,
+        response: redactedJson(exception.getResponse()),
+        stack: exception.stack,
+      },
+      body: redactedJson(request.body),
       headers: filterReqHeaders(request.headers),
-      url: request.url,
+      url: redactUrl(request.url),
       method: request.method,
       requestId,
       ...userContext,

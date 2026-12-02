@@ -1,3 +1,4 @@
+import { productName as APP_NAME } from "@calcom/i18n/brand";
 import process from "node:process";
 import type { AppMeta } from "@calcom/types/App";
 
@@ -14,14 +15,14 @@ export const metadata = {
   category: "payment",
   categories: ["payment"],
   logo: "icon.svg",
-  publisher: "Cal.diy",
+  publisher: APP_NAME,
   title: "Stripe",
   type: "stripe_payment",
   url: "https://cal.com/",
   docsUrl: "https://stripe.com/docs",
   variant: "payment",
   extendsFeature: "EventType",
-  email: "help@cal.com",
+  email: "support@example.com",
   dirName: "stripepayment",
   isOAuth: true,
 } as AppMeta;

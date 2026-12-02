@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { readRequestJson } from "app/api/parseRequestData";
 
 const bodySchema = z.object({
   username: z.string(),
@@ -13,7 +14,7 @@ const bodySchema = z.object({
 
 async function postHandler(request: NextRequest) {
   try {
-    const body = await request.json();
+    const body = await readRequestJson(request);
     const { username, orgSlug } = bodySchema.parse(body);
 
     const legacyReq = buildLegacyRequest(await headers(), await cookies());

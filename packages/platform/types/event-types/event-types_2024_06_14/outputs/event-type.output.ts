@@ -446,7 +446,7 @@ class BaseEventTypeOutput_2024_06_14 {
   @ValidateNested()
   @Type(() => CalVideoSettings)
   @ApiPropertyOptional({
-    description: "Cal video settings for the event type",
+    description: "Appoint Video settings for the event type",
     type: CalVideoSettings,
   })
   calVideoSettings?: CalVideoSettings | null;
@@ -550,7 +550,7 @@ export class EventTypeOutput_2024_06_14 extends BaseEventTypeOutput_2024_06_14 {
   @IsString()
   @DocsProperty({
     description: "Full URL to the booking page for this event type",
-    example: "https://cal.com/john-doe/30min",
+    example: "https://appoint.example.com/john-doe/30min",
     format: "uri",
   })
   bookingUrl!: string;

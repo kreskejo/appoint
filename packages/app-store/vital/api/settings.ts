@@ -1,5 +1,4 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import type { JSONObject } from "superjson/dist/types";
 
 import prisma from "@calcom/prisma";
 
@@ -16,8 +15,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         },
       });
 
-      if (user && user.metadata && (user.metadata as JSONObject)?.vitalSettings) {
-        res.status(200).json((user.metadata as JSONObject).vitalSettings);
+      if (user && user.metadata && (user.metadata as Record<string, unknown>)?.vitalSettings) {
+        res.status(200).json((user.metadata as Record<string, unknown>).vitalSettings);
       } else {
         res.status(404);
       }

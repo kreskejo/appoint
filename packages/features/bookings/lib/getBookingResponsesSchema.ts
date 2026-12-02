@@ -1,5 +1,5 @@
 import type { ALL_VIEWS } from "@calcom/features/form-builder/schema";
-import { type FieldZodCtx, fieldTypesSchemaMap } from "@calcom/features/form-builder/schema";
+import { type FieldIssue, type FieldZodCtx, fieldTypesSchemaMap } from "@calcom/features/form-builder/schema";
 import { dbReadResponseSchema } from "@calcom/lib/dbReadResponseSchema";
 import logger from "@calcom/lib/logger";
 import type { eventTypeBookingFields } from "@calcom/prisma/zod-utils";
@@ -13,7 +13,7 @@ type TranslationFunction = (key: string, options?: Record<string, unknown>) => s
 type CommonParams = { bookingFields: BookingFields; view: View; translateFn?: TranslationFunction };
 
 export const bookingResponse = dbReadResponseSchema;
-export const bookingResponsesDbSchema = z.record(dbReadResponseSchema);
+export const bookingResponsesDbSchema = z.record(z.string(), dbReadResponseSchema);
 
 const catchAllSchema = bookingResponsesDbSchema;
 
@@ -280,6 +280,16 @@ async function superRefineField({
     const schema = stringSchema;
     if (!schema.safeParse(value).success) {
       zodCtx.addIssue({ code: z.ZodIssueCode.custom, message: m("Invalid string") });
+      return;
+    }
+    // A number field with a price is a quantity that is multiplied into the amount to pay. It has to be a
+    // plain non-negative number, otherwise the booker could lower the price ("-49.99").
+    const hasPrice = typeof (field as { price?: unknown }).price === "number" && (field as { price: number }).price !== 0;
+    if (field.type === "number" && hasPrice && !isPartialSchema && value !== "") {
+      const quantity = String(value).trim();
+      if (!/^\d{1,9}(\.\d{1,4})?$/.test(quantity)) {
+        zodCtx.addIssue({ code: z.ZodIssueCode.custom, message: m("Invalid number") });
+      }
     }
     return;
   }
@@ -320,7 +330,7 @@ export const getBookingResponsesPartialSchema = ({ bookingFields, view, translat
 // - Can happen when we are parsing the prefill query string
 // - Can happen when we are parsing a booking's responses (which was created before we added a new required field)
 export default function getBookingResponsesSchema({ bookingFields, view, translateFn }: CommonParams) {
-  const schema = bookingResponses.and(z.record(z.any()));
+  const schema = bookingResponses.and(z.record(z.string(), z.any()));
   return preprocess({ schema, bookingFields, isPartialSchema: false, view, translateFn });
 }
 
@@ -330,7 +340,7 @@ export function getBookingResponsesSchemaWithOptionalChecks({
   view,
   translateFn,
 }: CommonParams) {
-  const schema = bookingResponses.and(z.record(z.any()));
+  const schema = bookingResponses.and(z.record(z.string(), z.any()));
   return preprocess({
     schema,
     bookingFields,
@@ -342,7 +352,7 @@ export function getBookingResponsesSchemaWithOptionalChecks({
 }
 
 type FieldZodCtxState = {
-  issues: z.IssueData[];
+  issues: FieldIssue[];
 } | null;
 
 const buildFieldZodCtx = ({
@@ -361,7 +371,7 @@ const buildFieldZodCtx = ({
     };
     return {
       fieldZodCtx: {
-        addIssue: (issue: z.IssueData) => {
+        addIssue: (issue: FieldIssue) => {
           state.issues.push(issue);
         },
       },
@@ -376,7 +386,8 @@ const buildFieldZodCtx = ({
 
 // TODO: Move preprocess of `booking.responses` to FormBuilder schema as that is going to parse the fields supported by FormBuilder
 // It allows anyone using FormBuilder to get the same preprocessing automatically
-function preprocess<T extends z.ZodType>({
+// biome-ignore lint/suspicious/noExplicitAny: the responses are keyed by field name and hold any value
+function preprocess<T extends z.ZodType<Record<string, any>>>({
   schema,
   bookingFields,
   isPartialSchema,
@@ -390,11 +401,11 @@ function preprocess<T extends z.ZodType>({
   // - Even a field response itself can be partial so the content isn't validated e.g. a field with type="phone" can be given a partial phone number(e.g. Specifying the country code like +91)
   isPartialSchema: boolean;
   checkOptional?: boolean;
-}): z.ZodType<z.infer<T>, z.infer<T>, z.infer<T>> {
+}): z.ZodType<z.infer<T>, z.infer<T>> {
   const log = logger.getSubLogger({ prefix: ["getBookingResponsesSchema"] });
   const preprocessed = z.preprocess(
     (responses) => {
-      const parsedResponses = z.record(z.any()).nullable().parse(responses) || {};
+      const parsedResponses = z.record(z.string(), z.any()).nullable().parse(responses) || {};
       const newResponses = {} as typeof parsedResponses;
       // if eventType has been deleted, we won't have bookingFields and thus we can't preprocess or validate them.
       if (!bookingFields) return parsedResponses;
@@ -445,7 +456,7 @@ function preprocess<T extends z.ZodType>({
 
       // To prevent using user's session email as attendee's email, we set email to empty string
       if (isEmailFieldHidden && !isAttendeePhoneNumberFieldHidden) {
-        responses["email"] = "";
+        (responses as Record<string, unknown>)["email"] = "";
       }
 
       for (const bookingField of bookingFields) {
@@ -506,10 +517,10 @@ function preprocess<T extends z.ZodType>({
   );
   if (isPartialSchema) {
     // Query Params can be completely invalid, try to preprocess as much of it in correct format but in worst case simply don't prefill instead of crashing
-    return preprocessed.catch((res?: { error?: unknown[] }) => {
-      console.error("Failed to validate query params, prefilling will be skipped entirely", res?.error);
-      return {};
-    });
+    return preprocessed.catch((ctx) => {
+      console.error("Failed to validate query params, prefilling will be skipped entirely", ctx.error.issues);
+      return {} as z.infer<T>;
+    }) as unknown as z.ZodType<z.infer<T>, z.infer<T>>;
   }
-  return preprocessed;
+  return preprocessed as unknown as z.ZodType<z.infer<T>, z.infer<T>>;
 }

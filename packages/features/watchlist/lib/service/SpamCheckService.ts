@@ -36,6 +36,26 @@ export class SpamCheckService {
   }
 
   /**
+   * Which of these addresses are blocked (global or organization watchlist). Used for the guests of a
+   * booking: a blocked address must not become an attendee through the guest list either.
+   * Returns the blocked addresses in lower case. Errors are logged and block nobody, like startCheck.
+   */
+  async getBlockedEmails(emails: string[], organizationId: number | null): Promise<Set<string>> {
+    const blocked = new Set<string>();
+    await Promise.all(
+      emails.map(async (email) => {
+        try {
+          const result = await this.isBlocked(email, organizationId ?? undefined);
+          if (result.isBlocked) blocked.add(email.trim().toLowerCase());
+        } catch (error) {
+          logger.error("Error checking guest email", safeStringify(error));
+        }
+      })
+    );
+    return blocked;
+  }
+
+  /**
    * Checks if an email is blocked by global or organization-specific watchlist rules
    * Runs both checks in parallel for better performance
    */

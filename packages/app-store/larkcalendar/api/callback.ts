@@ -22,6 +22,9 @@ const callbackQuerySchema = z.object({
 async function getHandler(req: NextApiRequest, res: NextApiResponse) {
   const { code } = callbackQuerySchema.parse(req.query);
   const state = decodeOAuthState(req);
+  if (!state) {
+    return res.status(401).json({ message: "Invalid OAuth state" });
+  }
 
   try {
     const appAccessToken = await getAppAccessToken();

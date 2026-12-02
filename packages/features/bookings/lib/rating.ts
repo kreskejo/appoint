@@ -37,12 +37,3 @@ export function validateRating(
   return parsedRating;
 }
 
-/**
- * Gets the emoji for a given rating value
- * @param rating - The rating value
- * @returns The corresponding emoji or empty string if not found
- */
-export function getRatingEmoji(rating: number): string {
-  const option = RATING_OPTIONS.find((opt) => opt.value === rating);
-  return option?.emoji || "";
-}

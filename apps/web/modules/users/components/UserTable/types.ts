@@ -23,11 +23,6 @@ export type UserTableUser = {
   }[];
 };
 
-export type PlatformManagedUserTableUser = Omit<
-  UserTableUser,
-  "lastActiveAt" | "attributes" | "completedOnboarding"
->;
-
 export type UserTablePayload = {
   showModal: boolean;
   user?: UserTableUser;

@@ -1,8 +1,8 @@
 import dayjs from "@calcom/dayjs";
+import { parseEmailChangeTokenIdentifier } from "@calcom/features/auth/lib/verifyEmail";
 import { OnboardingPathService } from "@calcom/features/onboarding/lib/onboarding-path.service";
 import { IS_STRIPE_ENABLED, WEBAPP_URL } from "@calcom/lib/constants";
 import { prisma } from "@calcom/prisma";
-import { CreationSource, MembershipRole } from "@calcom/prisma/enums";
 import { userMetadata } from "@calcom/prisma/zod-utils";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
@@ -59,9 +59,13 @@ export async function handler(req: NextApiRequest, res: NextApiResponse) {
     return res.redirect(`${WEBAPP_URL}/settings/my-account/profile`);
   }
 
+  // A token that confirms a change of the primary address names the old and the new address. Every
+  // other token (sign-up) carries the address it was mailed to and only ever verifies that address.
+  const emailChange = parseEmailChangeTokenIdentifier(foundToken.identifier);
+
   const user = await prisma.user.findFirst({
     where: {
-      email: foundToken?.identifier,
+      email: emailChange ? emailChange.emailFrom : foundToken?.identifier,
     },
   });
 
@@ -71,10 +75,17 @@ export async function handler(req: NextApiRequest, res: NextApiResponse) {
 
   const userMetadataParsed = userMetadata.parse(user.metadata);
   // Attach the new email and verify
-  if (userMetadataParsed?.emailChangeWaitingForVerification) {
+  if (emailChange) {
+    // The change this token was mailed for must still be the pending one.
+    const pendingEmail = userMetadataParsed?.emailChangeWaitingForVerification;
+    if (!userMetadataParsed || !pendingEmail || pendingEmail.toLowerCase() !== emailChange.emailTo) {
+      await cleanUpVerificationTokens(foundToken.id);
+      return res.status(401).json({ message: "No token found" });
+    }
+
     // Ensure this email isn't in use
     const existingUser = await prisma.user.findUnique({
-      where: { email: userMetadataParsed?.emailChangeWaitingForVerification },
+      where: { email: pendingEmail },
       select: {
         id: true,
       },
@@ -86,7 +97,7 @@ export async function handler(req: NextApiRequest, res: NextApiResponse) {
     // Ensure this email isn't being added by another user as secondary email
     const existingSecondaryUser = await prisma.secondaryEmail.findUnique({
       where: {
-        email: userMetadataParsed?.emailChangeWaitingForVerification,
+        email: pendingEmail,
       },
       select: {
         id: true,
@@ -99,7 +110,7 @@ export async function handler(req: NextApiRequest, res: NextApiResponse) {
     }
 
     const oldEmail = user.email;
-    const updatedEmail = userMetadataParsed.emailChangeWaitingForVerification;
+    const updatedEmail = pendingEmail;
     delete userMetadataParsed.emailChangeWaitingForVerification;
 
     // Update and re-verify
@@ -109,6 +120,8 @@ export async function handler(req: NextApiRequest, res: NextApiResponse) {
       },
       data: {
         email: updatedEmail,
+        // the token was mailed to the new address
+        emailVerified: new Date(),
         metadata: userMetadataParsed,
       },
     });
@@ -151,6 +164,9 @@ export async function handler(req: NextApiRequest, res: NextApiResponse) {
       emailVerified: new Date(),
     },
   });
+
+  // Single use
+  await cleanUpVerificationTokens(foundToken.id);
 
   const hasCompletedOnboarding = user.completedOnboarding;
 

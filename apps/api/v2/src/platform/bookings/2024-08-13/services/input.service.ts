@@ -1,3 +1,4 @@
+import { isApiKeyExpired, resolveReschedulingUserId } from "@/platform/bookings/lib/rescheduling-user";
 import { CreationSource } from "@calcom/platform-libraries";
 import { EventTypeMetaDataSchema } from "@calcom/platform-libraries/event-types";
 import type {
@@ -19,9 +20,9 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from "@nes
 import { ConfigService } from "@nestjs/config";
 import { isPhoneNumber, isURL } from "class-validator";
 import { Request } from "express";
-import { DateInput, DateTime } from "luxon";
+import { DateTime } from "luxon";
 import { NextApiRequest } from "next/types";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID as uuidv4 } from "node:crypto";
 import { z } from "zod";
 import { BookingsRepository_2024_08_13 } from "@/platform/bookings/2024-08-13/repositories/bookings.repository";
 import {
@@ -541,10 +542,15 @@ export class InputBookingsService_2024_08_13 {
       );
     }
 
-    if (request.body.rescheduledBy) {
-      if (request.body.rescheduledBy !== bodyTransformed.responses.email) {
-        userId = (await this.usersRepository.findByEmail(request.body.rescheduledBy))?.id;
-      }
+    if (request.body.rescheduledBy && request.body.rescheduledBy !== bodyTransformed.responses.email) {
+      // The address in the body is a claim. The request acts as that user only when its own
+      // credentials belong to that user.
+      userId = resolveReschedulingUserId({
+        rescheduledBy: request.body.rescheduledBy,
+        attendeeEmail: bodyTransformed.responses.email,
+        claimedUserId: (await this.usersRepository.findByEmail(request.body.rescheduledBy))?.id,
+        authenticatedUserId: await this.createBookingRequestOwnerId(request),
+      });
     }
 
     const location = await this.getRescheduleBookingLocation(bookingUid);
@@ -716,6 +722,20 @@ export class InputBookingsService_2024_08_13 {
   }
 
   private async createBookingRequestOwnerId(req: Request): Promise<number | undefined> {
+    const ownerId = await this.findBookingRequestOwnerId(req);
+    if (!ownerId) return undefined;
+    try {
+      // A locked account does not act through the API, also not on the routes that read the credential
+      // themselves instead of going through the auth guard.
+      const owner = await this.usersRepository.findById(ownerId);
+      return owner && !owner.locked ? ownerId : undefined;
+    } catch (err) {
+      this.logger.error(err);
+      return undefined;
+    }
+  }
+
+  private async findBookingRequestOwnerId(req: Request): Promise<number | undefined> {
     try {
       const bearerToken = req.get("Authorization")?.replace("Bearer ", "");
       if (bearerToken) {
@@ -723,6 +743,7 @@ export class InputBookingsService_2024_08_13 {
           const strippedApiKey = stripApiKey(bearerToken, this.config.get<string>("api.keyPrefix"));
           const apiKeyHash = sha256Hash(strippedApiKey);
           const keyData = await this.apiKeyRepository.getApiKeyFromHash(apiKeyHash);
+          if (isApiKeyExpired(keyData?.expiresAt)) return undefined;
           return keyData?.userId;
         } else {
           // Access Token

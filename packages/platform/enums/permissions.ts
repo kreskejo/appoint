@@ -11,7 +11,10 @@ import {
   PROFILE_READ,
   PROFILE_WRITE,
 } from "@calcom/platform-constants";
-import type { PLATFORM_PERMISSION } from "@calcom/platform-types";
+
+// Same type as in @calcom/platform-types. It is spelled out here because that package imports this one;
+// importing it back made each of the two need the other one built first.
+type PLATFORM_PERMISSION = (typeof PERMISSIONS)[number];
 
 export const hasPermission = (userPermissions: number, permission: PLATFORM_PERMISSION): boolean => {
   // use bitwise AND to check if user has the permission

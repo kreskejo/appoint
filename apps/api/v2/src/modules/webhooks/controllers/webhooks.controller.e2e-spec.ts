@@ -1,3 +1,4 @@
+import { PermissionsGuard } from "@/modules/auth/guards/permissions/permissions.guard";
 import type { Webhook } from "@calcom/prisma/client";
 import { INestApplication } from "@nestjs/common";
 import { NestExpressApplication } from "@nestjs/platform-express";
@@ -37,7 +38,11 @@ describe("WebhooksController (e2e)", () => {
       Test.createTestingModule({
         imports: [AppModule, PrismaModule, UsersModule, TokensModule],
       })
-    ).compile();
+    )
+        // The mocked authentication records no auth method; OAuth client permissions have a spec of their own.
+        .overrideGuard(PermissionsGuard)
+        .useValue({ canActivate: () => true })
+        .compile();
     userRepositoryFixture = new UserRepositoryFixture(moduleRef);
     webhookRepositoryFixture = new WebhookRepositoryFixture(moduleRef);
 
@@ -52,7 +57,8 @@ describe("WebhooksController (e2e)", () => {
     });
 
     otherWebhook = await webhookRepositoryFixture.create({
-      id: "2mdfnn2",
+      // A fixed id collides with whatever an earlier, interrupted run left behind.
+      id: `webhooks-e2e-${randomString()}`,
       subscriberUrl: "https://example.com",
       eventTriggers: ["BOOKING_CREATED", "BOOKING_RESCHEDULED", "BOOKING_CANCELLED"],
       active: true,
@@ -65,9 +71,10 @@ describe("WebhooksController (e2e)", () => {
   });
 
   afterAll(async () => {
-    userRepositoryFixture.deleteByEmail(user.email);
-    userRepositoryFixture.deleteByEmail(otherUser.email);
-    webhookRepositoryFixture.delete(otherWebhook.id);
+    // Awaited, and the webhook first: deleting its user only clears the reference and would leave the row.
+    await webhookRepositoryFixture.delete(otherWebhook.id).catch(() => undefined);
+    await userRepositoryFixture.deleteByEmail(user.email);
+    await userRepositoryFixture.deleteByEmail(otherUser.email);
     await app.close();
   });
 

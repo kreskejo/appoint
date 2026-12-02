@@ -18,13 +18,7 @@ import type {
 } from "../interface/IWebhookRepository";
 import { parseWebhookVersion } from "../interface/IWebhookRepository";
 import type { GetSubscribersOptions } from "./types";
-
-class PermissionCheckService {
-  constructor(_prisma?: unknown) {}
-  async checkPermission(..._args: unknown[]) { return true; }
-  async hasPermission(..._args: unknown[]) { return true; }
-  async getTeamIdsWithPermission(..._args: unknown[]): Promise<number[]> { return []; }
-}
+import { PermissionCheckService } from "@calcom/features/permissions/services/PermissionCheckService";
 
 // Type for raw query results from the database
 interface WebhookQueryResult {
@@ -413,12 +407,13 @@ export class WebhookRepository implements IWebhookRepository {
     for (const membership of user.teams) {
       const teamId = membership.team.id;
 
-      // Check read permission (fallback: MEMBER, ADMIN, OWNER can read)
+      // Check read permission (fallback: only ADMIN, OWNER can read). The rows carry the signing secret,
+      // the subscriber URL and the payload template, which webhook.get/list refuse to plain members too.
       const canRead = await permissionService.checkPermission({
         userId,
         teamId,
         permission: "webhook.read",
-        fallbackRoles: [MembershipRole.MEMBER, MembershipRole.ADMIN, MembershipRole.OWNER],
+        fallbackRoles: [MembershipRole.ADMIN, MembershipRole.OWNER],
       });
 
       if (!canRead) {

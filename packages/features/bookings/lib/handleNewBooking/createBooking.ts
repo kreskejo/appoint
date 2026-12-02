@@ -1,3 +1,4 @@
+import { getPaymentCredentialWhere } from "@calcom/app-store/_utils/payments/getPaymentCredentialWhere";
 import dayjs from "@calcom/dayjs";
 import { isPrismaObjOrUndefined } from "@calcom/lib/isPrismaObj";
 import { withReporting } from "@calcom/lib/sentryWrapper";
@@ -6,7 +7,6 @@ import { Prisma } from "@calcom/prisma/client";
 import type { CreationSource } from "@calcom/prisma/enums";
 import { BookingStatus } from "@calcom/prisma/enums";
 import type { CalendarEvent } from "@calcom/types/Calendar";
-import type short from "short-uuid";
 import type { TgetBookingDataSchema } from "../getBookingDataSchema";
 import type { AwaitedBookingData, EventTypeId } from "./getBookingData";
 import type { NewBookingEventType } from "./getEventTypesFromDB";
@@ -17,7 +17,7 @@ import type { PaymentAppData, Tracking } from "./types";
 type ReqBodyWithEnd = TgetBookingDataSchema & { end: string };
 
 type CreateBookingParams = {
-  uid: short.SUUID;
+  uid: string;
   rescheduledBy: string | undefined;
   reqBody: {
     user: ReqBodyWithEnd["user"];
@@ -87,7 +87,8 @@ const _createBooking = async ({
     bookingAndAssociatedData,
     originalRescheduledBooking,
     eventType.paymentAppData,
-    eventType.organizerUser
+    eventType.organizerUser,
+    eventType.id
   );
 };
 
@@ -97,7 +98,8 @@ async function saveBooking(
   bookingAndAssociatedData: ReturnType<typeof buildNewBookingData>,
   originalRescheduledBooking: OriginalRescheduledBooking,
   paymentAppData: PaymentAppData,
-  organizerUser: CreateBookingParams["eventType"]["organizerUser"]
+  organizerUser: CreateBookingParams["eventType"]["organizerUser"],
+  eventTypeId: CreateBookingParams["eventType"]["id"]
 ) {
   const { newBookingData, originalBookingUpdateDataForCancellation } = bookingAndAssociatedData;
   const createBookingObj = {
@@ -130,7 +132,12 @@ async function saveBooking(
     await prisma.credential.findFirstOrThrow({
       where: {
         appId: paymentAppData.appId,
-        ...(paymentAppData.credentialId ? { id: paymentAppData.credentialId } : { userId: organizerUser.id }),
+        // A credential named by the event type has to belong to the organizer, the event type's owner or team
+        ...(await getPaymentCredentialWhere({
+          credentialId: paymentAppData.credentialId,
+          organizerUserId: organizerUser.id,
+          eventTypeId,
+        })),
       },
       select: { id: true },
     });

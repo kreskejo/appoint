@@ -57,6 +57,7 @@ export const trpcClient = trpc.createClient({
             endpoint,
             httpLink({
               url: `${url}/${endpoint}`,
+              transformer: superjson,
             })(runtime),
           ])
         );
@@ -69,6 +70,9 @@ export const trpcClient = trpc.createClient({
             endpoint,
             httpBatchLink({
               url: `${url}/${endpoint}`,
+              transformer: superjson,
+              // The server refuses batches above TRPC_MAX_BATCH_SIZE (25 by default)
+              maxItems: 20,
             })(runtime),
           ])
         );
@@ -76,5 +80,4 @@ export const trpcClient = trpc.createClient({
       },
     }),
   ],
-  transformer: superjson,
 });

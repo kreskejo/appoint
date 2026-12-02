@@ -7,7 +7,7 @@ import { expect, vi } from "vitest";
 import "vitest-fetch-mock";
 
 import dayjs from "@calcom/dayjs";
-import { WEBAPP_URL, WEBSITE_URL } from "@calcom/lib/constants";
+import { WEBAPP_URL } from "@calcom/lib/constants";
 import logger from "@calcom/lib/logger";
 import { safeStringify } from "@calcom/lib/safeStringify";
 import type {
@@ -86,6 +86,13 @@ declare global {
     interface Matchers<R> {
       toHaveEmail(expectedEmail: ExpectedEmail, to: string, subject?: string): R;
     }
+  }
+}
+
+declare module "vitest" {
+  // vitest's own interface for custom matchers; its type parameters have to be repeated to merge.
+  interface Matchers<R extends void | Promise<void> = void | Promise<void>, T = unknown> {
+    toHaveEmail(expectedEmail: ExpectedEmail, to: string, subject?: string): R;
   }
 }
 
@@ -255,15 +262,24 @@ expect.extend({
         return;
       }
 
-      const expectedRrule = `FREQ=${
-        expectedRecurrence.freq === 0 ? "YEARLY" : expectedRecurrence.freq === 1 ? "MONTHLY" : "WEEKLY"
-      };COUNT=${expectedRecurrence.count};INTERVAL=${expectedRecurrence.interval}`;
+      const expectedFreq =
+        expectedRecurrence.freq === 0 ? "YEARLY" : expectedRecurrence.freq === 1 ? "MONTHLY" : "WEEKLY";
 
       logger.silly({
-        expectedRrule,
+        expectedRecurrence,
         rrule,
       });
-      expect(rrule).toContain(expectedRrule);
+      // node-ical prints the rule without an interval of 1, which is the default of the format.
+      const ruleLine = rrule.split("\n").find((line) => line.includes("FREQ=")) ?? "";
+      const parts = new Map(
+        ruleLine
+          .replace(/^RRULE:/, "")
+          .split(";")
+          .map((part) => part.split("=") as [string, string])
+      );
+      expect(parts.get("FREQ")).toBe(expectedFreq);
+      expect(parts.get("COUNT")).toBe(String(expectedRecurrence.count));
+      expect(parts.get("INTERVAL") ?? "1").toBe(String(expectedRecurrence.interval));
     }
   },
 });
@@ -710,7 +726,7 @@ export function expectCalendarEventCreationFailureEmails({
   );
 }
 
-export function expectSuccessfulRoundRobinReschedulingEmails({
+export async function expectSuccessfulRoundRobinReschedulingEmails({
   emails,
   newOrganizer,
   prevOrganizer,
@@ -722,7 +738,7 @@ export function expectSuccessfulRoundRobinReschedulingEmails({
   bookerReschedule?: boolean;
 }) {
   if (newOrganizer !== prevOrganizer) {
-    vi.waitFor(() => {
+    await vi.waitFor(() => {
       // new organizer should receive scheduling emails
       expect(emails).toHaveEmail(
         {
@@ -733,7 +749,7 @@ export function expectSuccessfulRoundRobinReschedulingEmails({
       );
     });
 
-    vi.waitFor(() => {
+    await vi.waitFor(() => {
       // old organizer should receive cancelled emails
       expect(emails).toHaveEmail(
         {
@@ -746,7 +762,7 @@ export function expectSuccessfulRoundRobinReschedulingEmails({
 
     // if booking is rescheduled by booker, old organizer should receive reassigned emails
     if (bookerReschedule) {
-      vi.waitFor(() => {
+      await vi.waitFor(() => {
         expect(emails).toHaveEmail(
           {
             heading: "event_request_reassigned",
@@ -757,7 +773,7 @@ export function expectSuccessfulRoundRobinReschedulingEmails({
       });
     }
   } else {
-    vi.waitFor(() => {
+    await vi.waitFor(() => {
       // organizer should receive rescheduled emails
       expect(emails).toHaveEmail(
         {

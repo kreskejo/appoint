@@ -1,3 +1,4 @@
+import { productName as APP_NAME } from "@calcom/i18n/brand";
 import type { AppMeta } from "@calcom/types/App";
 
 export const metadata = {
@@ -9,14 +10,14 @@ export const metadata = {
   type: "hubspot_crm",
   variant: "crm",
   logo: "icon.svg",
-  publisher: "Cal.diy",
+  publisher: APP_NAME,
   url: "https://hubspot.com/",
   categories: ["crm"],
   label: "HubSpot CRM",
   slug: "hubspot",
   extendsFeature: "EventType",
   title: "HubSpot CRM",
-  email: "help@cal.com",
+  email: "support@example.com",
   dirName: "hubspot",
   isOAuth: true,
 } as AppMeta;

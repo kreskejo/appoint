@@ -89,19 +89,3 @@ export const eventTypeSelect = {
   },
 } satisfies Prisma.EventTypeSelect;
 
-// Create a separate select for schedule-related fields
-export const eventTypeScheduleSelect = {
-  ...eventTypeSelect,
-  schedule: {
-    select: {
-      id: true,
-      name: true,
-    },
-  },
-  restrictionSchedule: {
-    select: {
-      id: true,
-      name: true,
-    },
-  },
-} satisfies Prisma.EventTypeSelect;

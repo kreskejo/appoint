@@ -10,89 +10,11 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import authedProcedure from "../../../procedures/authedProcedure";
 import type { TUpdateInputSchema } from "./types";
+import { PermissionCheckService } from "@calcom/features/permissions/services/PermissionCheckService";
 
 type PermissionString = string;
-class PermissionCheckService {
-  constructor(_prisma?: unknown) {}
-  async checkPermission(..._args: unknown[]) { return true; }
-  async hasPermission(..._args: unknown[]) { return true; }
-  async getTeamIdsWithPermission(..._args: unknown[]): Promise<number[]> { return []; }
-}
 
 type EventType = Awaited<ReturnType<EventTypeRepository["findAllByUpId"]>>[number];
-
-export const eventOwnerProcedure = authedProcedure
-  .input(
-    z
-      .object({
-        id: z.number().optional(),
-        eventTypeId: z.number().optional(),
-        users: z.array(z.number()).optional().default([]),
-      })
-      .refine((data) => data.id !== undefined || data.eventTypeId !== undefined, {
-        message: "At least one of 'id' or 'eventTypeId' must be present",
-        path: ["id", "eventTypeId"],
-      })
-  )
-  .use(async ({ ctx, input, next }) => {
-    const id = input.eventTypeId ?? input.id;
-    // Prevent non-owners to update/delete a team event
-    const event = await ctx.prisma.eventType.findUnique({
-      where: { id },
-      include: {
-        users: {
-          select: {
-            id: true,
-          },
-        },
-        team: {
-          select: {
-            members: {
-              select: {
-                userId: true,
-                role: true,
-              },
-            },
-          },
-        },
-      },
-    });
-
-    if (!event) {
-      throw new TRPCError({ code: "NOT_FOUND" });
-    }
-
-    const isAuthorized = (() => {
-      if (event.team) {
-        const teamMember = event.team.members.find((member) => member.userId === ctx.user.id);
-        const isOwnerOrAdmin = teamMember?.role === "ADMIN" || teamMember?.role === "OWNER";
-
-        return isOwnerOrAdmin;
-      }
-      return event.userId === ctx.user.id || event.users.find((user) => user.id === ctx.user.id);
-    })();
-
-    if (!isAuthorized) {
-      throw new TRPCError({ code: "FORBIDDEN" });
-    }
-
-    const isAllowed = (() => {
-      if (event.team) {
-        const allTeamMembers = event.team.members.map((member) => member.userId);
-        return input.users.every((userId: number) => allTeamMembers.includes(userId));
-      }
-      return input.users.every((userId: number) => userId === ctx.user.id);
-    })();
-
-    if (!isAllowed) {
-      console.warn(
-        `User ${ctx.user.id} attempted to an create an event for users ${input.users.join(", ")}.`
-      );
-      throw new TRPCError({ code: "FORBIDDEN" });
-    }
-
-    return next();
-  });
 
 /**
  * Creates an event admin procedure with configurable permissions

@@ -1,5 +1,6 @@
 import { extractUserContext } from "@/lib/extract-user-context";
 import { filterReqHeaders } from "@/lib/filterReqHeaders";
+import { redactedJson, redactUrl } from "@/lib/redact";
 import { ArgumentsHost, Catch, ExceptionFilter, Logger } from "@nestjs/common";
 import { Request } from "express";
 
@@ -43,9 +44,9 @@ export class CalendarServiceExceptionFilter implements ExceptionFilter {
     const userContext = extractUserContext(request);
     this.logger.error(`Calendar Service Exception Filter: ${exception?.message}`, {
       exception,
-      body: request.body,
+      body: redactedJson(request.body),
       headers: filterReqHeaders(request.headers),
-      url: request.url,
+      url: redactUrl(request.url),
       method: request.method,
       requestId,
       ...userContext,

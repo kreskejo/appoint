@@ -1,3 +1,4 @@
+import { invalidateUserSessions } from "@calcom/features/auth/lib/getServerSession";
 import { validPassword } from "@calcom/features/auth/lib/validPassword";
 import { verifyPassword } from "@calcom/features/auth/lib/verifyPassword";
 import { hashPassword } from "@calcom/lib/auth/hashPassword";
@@ -71,4 +72,8 @@ export const changePasswordHandler = async ({ input, ctx }: ChangePasswordOption
       hash: hashedPassword,
     },
   });
+
+  // A changed password signs the account out everywhere, including a session someone else may hold.
+  // That includes the session that made the change: the client sends the user to the login page.
+  await invalidateUserSessions(user.id);
 };

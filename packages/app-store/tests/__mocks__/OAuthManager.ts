@@ -1,4 +1,5 @@
 import { beforeEach, vi } from "vitest";
+import type { Mock } from "vitest";
 import { mockClear, mockDeep } from "vitest-mock-extended";
 
 import type * as OAuthManager from "../../_utils/oauth/OAuthManager";
@@ -28,7 +29,7 @@ export default oAuthManagerMock;
 const setFullMockOAuthManagerRequest = () => {
   useFullMockOAuthManagerRequest = true;
 };
-const defaultMockOAuthManager = vi.fn().mockImplementation(function() {
+const defaultMockOAuthManager: Mock = vi.fn().mockImplementation(function() {
   return {
     getTokenObjectOrFetch: vi.fn().mockImplementation(function() {
       return {

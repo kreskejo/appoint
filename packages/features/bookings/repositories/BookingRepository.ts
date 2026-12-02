@@ -385,6 +385,7 @@ export class BookingRepository implements IBookingRepository {
         id: true,
         startTime: true,
         endTime: true,
+        status: true,
         title: true,
         metadata: true,
         uid: true,
@@ -1354,7 +1355,17 @@ export class BookingRepository implements IBookingRepository {
       include: {
         attendees: true,
         references: true,
-        user: true,
+        // Never the whole row: this object is the basis of a response to the booker.
+        user: {
+          select: {
+            uuid: true,
+            email: true,
+            name: true,
+            timeZone: true,
+            username: true,
+            isPlatformManaged: true,
+          },
+        },
         payment: true,
       },
     });
@@ -1646,6 +1657,7 @@ export class BookingRepository implements IBookingRepository {
             teamId: true,
             bookingFields: true,
             title: true,
+            description: true,
             hideOrganizerEmail: true,
             recurringEvent: true,
             seatsPerTimeSlot: true,
@@ -1832,7 +1844,7 @@ export class BookingRepository implements IBookingRepository {
           },
         },
         location: true,
-        attendees: true,
+        attendees: { orderBy: { id: "asc" } },
         references: true,
         customInputs: true,
         dynamicEventSlugRef: true,

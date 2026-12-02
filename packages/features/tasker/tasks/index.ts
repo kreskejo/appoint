@@ -7,6 +7,7 @@ import type { TaskHandler, TaskTypes } from "../tasker";
  * The task handlers are imported dynamically to avoid circular dependencies.
  */
 const tasks: Record<TaskTypes, () => Promise<TaskHandler>> = {
+  requestReschedule: () => import("./requestReschedule").then((module) => module.requestRescheduleTask),
   sendWebhook: () => import("./sendWebook").then((module) => module.sendWebhook),
   triggerHostNoShowWebhook: () =>
     import("./triggerNoShow/triggerHostNoShow").then((module) => module.triggerHostNoShow),

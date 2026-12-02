@@ -8,6 +8,10 @@ export class NextAuthMockStrategy extends PassportStrategy(NextAuthPassportStrat
   constructor(private readonly email: string, private readonly userRepository: UsersRepository) {
     super();
   }
+  // The strategy decides in authenticate(). Passport's separate verify step is not used; the base class
+  // only asks for the method to exist.
+  validate(): void {}
+
   async authenticate() {
     try {
       const user = await this.userRepository.findByEmailWithProfile(this.email);

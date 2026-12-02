@@ -27,10 +27,12 @@ export async function handlePaypalPaymentSuccess(
   const payment = await prisma.payment.findFirst({
     where: {
       externalId: payload?.resource?.id,
+      appId: appConfig.slug,
     },
     select: {
       id: true,
       bookingId: true,
+      success: true,
     },
   });
 
@@ -64,6 +66,21 @@ export async function handlePaypalPaymentSuccess(
       webhook_event: rawPayload,
     },
   });
+
+  if (payment.success) throw new HttpCode({ statusCode: 200, message: "Payment was already processed" });
+
+  // CHECKOUT.ORDER.APPROVED only says that the buyer agreed to pay. Money moves when the order is
+  // captured, so the booking is paid only after a capture that PayPal itself confirmed: either the
+  // one made here, or (CHECKOUT.ORDER.COMPLETED, or the order was captured through the return URL
+  // in the meantime) an order that PayPal reports as COMPLETED.
+  const captured =
+    payload.event_type === "CHECKOUT.ORDER.APPROVED"
+      ? (await paypalClient.captureOrder(payload.resource.id).catch(() => false)) ||
+        (await paypalClient.isOrderCompleted(payload.resource.id))
+      : await paypalClient.isOrderCompleted(payload.resource.id);
+  if (!captured) {
+    throw new HttpCode({ statusCode: 204, message: "Order is not captured" });
+  }
 
   const traceContext = distributedTracing.createTrace("paypal_webhook", {
     meta: { paymentId: payment.id, bookingId: payment.bookingId },
@@ -99,7 +116,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const { data: parsedPayload } = parse;
 
-    if (parsedPayload.event_type === "CHECKOUT.ORDER.APPROVED") {
+    if (
+      parsedPayload.event_type === "CHECKOUT.ORDER.APPROVED" ||
+      parsedPayload.event_type === "CHECKOUT.ORDER.COMPLETED"
+    ) {
       return await handlePaypalPaymentSuccess(parsedPayload, bodyAsString, parseHeaders.data);
     }
   } catch (_err) {

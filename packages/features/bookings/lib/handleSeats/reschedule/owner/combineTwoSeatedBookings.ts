@@ -1,5 +1,5 @@
 import { cloneDeep } from "lodash";
-import { uuid } from "short-uuid";
+import { v4 as uuid } from "uuid";
 
 import { sendRescheduledEmailsAndSMS } from "@calcom/emails/email-manager";
 import type EventManager from "@calcom/features/bookings/lib/EventManager";
@@ -12,6 +12,86 @@ import { CalendarEventBuilder } from "@calcom/features/CalendarEventBuilder";
 import { findBookingQuery } from "../../../handleNewBooking/findBookingQuery";
 import type { createLoggerWithEventDetails } from "../../../handleNewBooking/logger";
 import type { SeatedBooking, RescheduleSeatedBookingObject, NewTimeSlotBooking } from "../../types";
+
+export async function mergeBookingSeats(sourceId: number, targetId: number) {
+  return prisma.$transaction(async (tx) => {
+    // Seat creation and attendee reschedules also lock the booking before counting seats.
+    await tx.$queryRaw`SELECT id FROM "Booking" WHERE id IN (${sourceId}, ${targetId}) ORDER BY id FOR UPDATE`;
+    const bookings = await tx.booking.findMany({
+      where: { id: { in: [sourceId, targetId] } },
+      select: {
+        id: true,
+        status: true,
+        eventTypeId: true,
+        eventType: { select: { seatsPerTimeSlot: true } },
+        attendees: { select: { id: true, email: true, bookingSeat: { select: { id: true } } } },
+      },
+    });
+    const source = bookings.find(({ id }) => id === sourceId);
+    const target = bookings.find(({ id }) => id === targetId);
+    if (!source || !target) throw new HttpError({ statusCode: 404, message: ErrorCode.BookingNotFound });
+    if (
+      sourceId === targetId ||
+      source.eventTypeId !== target.eventTypeId ||
+      source.status !== BookingStatus.ACCEPTED ||
+      target.status !== BookingStatus.ACCEPTED
+    ) {
+      throw new HttpError({ statusCode: 409, message: "Booking can no longer be merged" });
+    }
+
+    const targetEmails = new Set(target.attendees.map(({ email }) => email));
+    const toMove = source.attendees.filter(({ email }) => !targetEmails.has(email));
+    // A guest already listed at the destination can still hold their own seat at the source.
+    const occupied = target.attendees.filter(({ bookingSeat }) => bookingSeat);
+    const seatedEmails = new Set(occupied.map(({ email }) => email));
+    const unseated = new Map(
+      target.attendees.filter(({ email }) => !seatedEmails.has(email)).map(({ email, id }) => [email, id])
+    );
+    const transfers = [];
+    for (const attendee of source.attendees) {
+      const guestId = unseated.get(attendee.email);
+      if (guestId && attendee.bookingSeat) {
+        transfers.push({ seatId: attendee.bookingSeat.id, guestId });
+        unseated.delete(attendee.email);
+      }
+    }
+    const capacity = target.eventType?.seatsPerTimeSlot;
+    if (!capacity || occupied.length + toMove.length + transfers.length > capacity) {
+      throw new HttpError({ statusCode: 409, message: ErrorCode.NotEnoughAvailableSeats });
+    }
+    const movedIds = toMove.map(({ id }) => id);
+    if (movedIds.length) {
+      await tx.attendee.updateMany({
+        where: { bookingId: sourceId, id: { in: movedIds } },
+        data: { bookingId: targetId },
+      });
+      await tx.bookingSeat.updateMany({
+        where: { bookingId: sourceId, attendeeId: { in: movedIds } },
+        data: { bookingId: targetId },
+      });
+      const newSeats = toMove
+        .filter(({ bookingSeat }) => !bookingSeat)
+        .map(({ id }) => ({
+          referenceUid: uuid(),
+          bookingId: targetId,
+          attendeeId: id,
+        }));
+      if (newSeats.length) await tx.bookingSeat.createMany({ data: newSeats });
+    }
+    for (const { seatId, guestId } of transfers) {
+      await tx.bookingSeat.update({
+        where: { id: seatId, bookingId: sourceId },
+        data: { bookingId: targetId, attendeeId: guestId },
+      });
+    }
+    await tx.attendee.deleteMany({ where: { bookingId: sourceId } });
+    await tx.booking.update({ where: { id: sourceId }, data: { status: BookingStatus.CANCELLED } });
+    return tx.booking.findUniqueOrThrow({
+      where: { id: targetId },
+      include: { attendees: true, references: true },
+    });
+  });
+}
 
 const combineTwoSeatedBookings = async (
   rescheduleSeatedBookingObject: RescheduleSeatedBookingObject,
@@ -31,81 +111,10 @@ const combineTwoSeatedBookings = async (
     rescheduleReason,
   } = rescheduleSeatedBookingObject;
   let { evt } = rescheduleSeatedBookingObject;
-  // Merge two bookings together
-  const attendeesToMove = [],
-    attendeesToDelete = [];
-
-  for (const attendee of seatedBooking.attendees) {
-    // If the attendee already exists on the new booking then delete the attendee record of the old booking
-    if (
-      newTimeSlotBooking.attendees.some((newBookingAttendee) => newBookingAttendee.email === attendee.email)
-    ) {
-      attendeesToDelete.push(attendee.id);
-      // If the attendee does not exist on the new booking then move that attendee record to the new booking
-    } else {
-      attendeesToMove.push({ id: attendee.id, seatReferenceId: attendee.bookingSeat?.id });
-    }
+  if (seatedBooking.id === newTimeSlotBooking.id) {
+    return { ...(await findBookingQuery(seatedBooking.id)) };
   }
-
-  // Confirm that the new event will have enough available seats
-  if (
-    !eventType.seatsPerTimeSlot ||
-    attendeesToMove.length + newTimeSlotBooking.attendees.filter((attendee) => attendee.bookingSeat).length >
-      eventType.seatsPerTimeSlot
-  ) {
-    throw new HttpError({ statusCode: 409, message: ErrorCode.NotEnoughAvailableSeats });
-  }
-
-  const moveAttendeeCalls = [];
-  for (const attendeeToMove of attendeesToMove) {
-    moveAttendeeCalls.push(
-      prisma.attendee.update({
-        where: {
-          id: attendeeToMove.id,
-        },
-        data: {
-          bookingId: newTimeSlotBooking.id,
-          bookingSeat: {
-            upsert: {
-              create: {
-                referenceUid: uuid(),
-                bookingId: newTimeSlotBooking.id,
-              },
-              update: {
-                bookingId: newTimeSlotBooking.id,
-              },
-            },
-          },
-        },
-      })
-    );
-  }
-
-  await prisma.$transaction([
-    ...moveAttendeeCalls,
-    // Delete any attendees that are already a part of that new time slot booking
-    prisma.attendee.deleteMany({
-      where: {
-        id: {
-          in: attendeesToDelete,
-        },
-      },
-    }),
-  ]);
-
-  const updatedNewBooking = await prisma.booking.findUnique({
-    where: {
-      id: newTimeSlotBooking.id,
-    },
-    include: {
-      attendees: true,
-      references: true,
-    },
-  });
-
-  if (!updatedNewBooking) {
-    throw new HttpError({ statusCode: 404, message: "Updated booking not found" });
-  }
+  const updatedNewBooking = await mergeBookingSeats(seatedBooking.id, newTimeSlotBooking.id);
 
   // Update the evt object with the new attendees
   const updatedBookingAttendees = updatedNewBooking.attendees.map((attendee) => {
@@ -146,16 +155,6 @@ const combineTwoSeatedBookings = async (
       eventType.metadata
     );
   }
-
-  // Update the old booking with the cancelled status
-  await prisma.booking.update({
-    where: {
-      id: seatedBooking.id,
-    },
-    data: {
-      status: BookingStatus.CANCELLED,
-    },
-  });
 
   const foundBooking = await findBookingQuery(newTimeSlotBooking.id);
 

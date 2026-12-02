@@ -17,7 +17,7 @@ test.describe.configure({ mode: "parallel" });
 
 test.afterEach(({ users }) => users.deleteAll());
 
-test.describe("Reschedule Tests", async () => {
+test.describe("Reschedule Tests", () => {
   test("Should do a booking request reschedule from /bookings", async ({ page, users, bookings }) => {
     const user = await users.create();
 
@@ -232,7 +232,7 @@ test.describe("Reschedule Tests", async () => {
     await confirmReschedule(page);
     await expect(page).toHaveURL(/.*booking/);
   });
-  test("Should load Valid Cal video url after rescheduling Opt in events", async ({
+  test("Should load Valid Appoint Video url after rescheduling Opt in events", async ({
     page,
     users,
     browser,

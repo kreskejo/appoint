@@ -22,6 +22,9 @@ export interface PipedriveToken {
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const { code } = req.query;
   const state = decodeOAuthState(req);
+  if (!state) {
+    return res.status(401).json({ message: "Invalid OAuth state" });
+  }
 
   if (code && typeof code !== "string") {
     res.status(400).json({ message: "`code` must be a string" });

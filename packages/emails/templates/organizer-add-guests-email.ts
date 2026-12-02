@@ -1,4 +1,4 @@
-import { APP_NAME } from "@calcom/lib/constants";
+import { EMAIL_FROM_NAME } from "@calcom/lib/constants";
 import { getReplyToHeader } from "@calcom/lib/getReplyToHeader";
 
 import generateIcsFile, { GenerateIcsRole } from "../lib/generateIcsFile";
@@ -22,7 +22,7 @@ export default class OrganizerAddGuestsEmail extends OrganizerScheduledEmail {
         role: GenerateIcsRole.ORGANIZER,
         status: "CONFIRMED",
       }),
-      from: `${APP_NAME} <${this.getMailerOptions().from}>`,
+      from: `${EMAIL_FROM_NAME} <${this.getMailerOptions().from}>`,
       to: toAddresses.join(","),
       ...getReplyToHeader(
         this.calEvent,

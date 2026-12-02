@@ -63,7 +63,7 @@ const createMockBooking = (overrides: Partial<MockBooking> = {}): MockBooking =>
   },
   responses: {
     name: "John Doe",
-    phone: "+1234567890",
+    attendeePhoneNumber: "+1234567890",
   },
   ...overrides,
 });
@@ -293,6 +293,28 @@ describe("useBookingSuccessRedirect", () => {
 
   const mockBooking = createMockBooking();
 
+  describe("a stored URL that is not http or https", () => {
+    it.each(["javascript:alert(document.domain)", "java\tscript:alert(1)", "data:text/html,x"])(
+      "does not navigate to %j and shows the normal success page instead",
+      (successRedirectUrl) => {
+        const bookingSuccessRedirect = useBookingSuccessRedirect();
+
+        for (const forwardParamsSuccessRedirect of [false, true]) {
+          bookingSuccessRedirect({
+            successRedirectUrl,
+            forwardParamsSuccessRedirect,
+            query: {},
+            booking: mockBooking,
+          });
+        }
+
+        expect(navigateInTopWindow).not.toHaveBeenCalled();
+        expect(mockPush).toHaveBeenCalledTimes(2);
+        expect(mockPush.mock.calls[0][0]).toContain("/booking/test-booking-uid");
+      }
+    );
+  });
+
   describe("external redirects", () => {
     describe("without forwardParamsSuccessRedirect", () => {
       it("redirects to external URL without any parameters", () => {
@@ -390,6 +412,22 @@ describe("useBookingSuccessRedirect", () => {
 
         const calledUrl = vi.mocked(navigateInTopWindow).mock.calls[0][0];
         assertUrlSearchParams(calledUrl, { "cal.rerouting": "true" });
+      });
+
+      it("includes attendeePhoneNumber param from booking responses", () => {
+        vi.mocked(useCompatSearchParams).mockReturnValue(new URLSearchParams() as any);
+
+        const bookingSuccessRedirect = useBookingSuccessRedirect();
+
+        bookingSuccessRedirect({
+          successRedirectUrl: "https://example.com/success",
+          forwardParamsSuccessRedirect: true,
+          query: {},
+          booking: mockBooking,
+        });
+
+        const calledUrl = vi.mocked(navigateInTopWindow).mock.calls[0][0];
+        assertUrlSearchParams(calledUrl, { attendeePhoneNumber: "+1234567890" });
       });
     });
   });

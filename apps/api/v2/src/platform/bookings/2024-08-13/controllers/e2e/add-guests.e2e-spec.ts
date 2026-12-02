@@ -120,6 +120,8 @@ describe("Bookings Endpoints 2024-08-13 add guests", () => {
 
     const guestUser = await userRepositoryFixture.create({
       email: `user-emails-2024-08-13-guest-${randomString()}@api.com`,
+      // A guest acts on a booking through their e-mail address, which counts once it is confirmed.
+      emailVerified: new Date(),
       platformOAuthClients: {
         connect: { id: oAuthClient.id },
       },

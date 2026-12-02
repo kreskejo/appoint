@@ -8,7 +8,7 @@
   "variant": "messaging",
   "categories": ["messaging"],
   "publisher": "Cal.com, Inc.",
-  "email": "support@cal.com",
+  "email": "support@example.com",
   "description": "Schedule a chat with your guests or have a WhatsApp Video call.",
   "__createdUsingCli": true,
   "appData": {
@@ -16,8 +16,8 @@
       "type": "integrations:whatsapp_video",
       "label": "WhatsApp",
       "linkType": "static",
-      "organizerInputPlaceholder": "https://wa.me/send?phone=1234567890",
-      "urlRegExp": "^http(s)?:\\/\\/(www\\.)?wa.me\\/[a-zA-Z0-9]*"
+      "organizerInputPlaceholder": "https://wa.me/1234567890",
+      "urlRegExp": "^https?:\\/\\/(www\\.)?wa\\.me\\/(?:[0-9]{7,15}|(?:message|qr)\\/[A-Za-z0-9]+)(?:\\?[^\\s]*)?$"
     }
   },
   "isAuth": false

@@ -11,7 +11,13 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
 
   const session = await getServerSession({ req });
 
-  if (session?.user.role && session?.user.role !== UserPermissionRole.ADMIN) {
+  // The admin created by the first step has no 2FA yet and is INACTIVE_ADMIN until it is enabled. The
+  // wizard itself stays reachable; its admin calls are refused by the server until then.
+  if (
+    session?.user.role &&
+    session?.user.role !== UserPermissionRole.ADMIN &&
+    session?.user.role !== "INACTIVE_ADMIN"
+  ) {
     return {
       notFound: true,
     } as const;

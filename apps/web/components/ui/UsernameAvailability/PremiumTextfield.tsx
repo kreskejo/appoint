@@ -129,7 +129,7 @@ const PremiumTextfield = (props: ICustomUsernameProps) => {
     inputUsernameValue || usernameFromStripe
   }&action=${usernameChangeCondition}&callbackUrl=${WEBAPP_URL}${pathname}`;
 
-  const ActionButtons = () => {
+  const renderActionButtons = () => {
     if (paymentRequired) {
       return (
         <div className="flex flex-row">
@@ -262,7 +262,7 @@ const PremiumTextfield = (props: ICustomUsernameProps) => {
 
         {(usernameIsAvailable || isInputUsernamePremium) && currentUsername !== inputUsernameValue && (
           <div className="flex justify-end">
-            <ActionButtons />
+            {renderActionButtons()}
           </div>
         )}
       </div>

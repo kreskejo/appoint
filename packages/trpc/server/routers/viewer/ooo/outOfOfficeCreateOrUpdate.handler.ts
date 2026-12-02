@@ -8,6 +8,8 @@ import getWebhooks from "@calcom/features/webhooks/lib/getWebhooks";
 import type { OOOEntryPayloadType } from "@calcom/features/webhooks/lib/sendPayload";
 import sendPayload from "@calcom/features/webhooks/lib/sendPayload";
 import { getTranslation } from "@calcom/i18n/server";
+import logger from "@calcom/lib/logger";
+import { safeStringify } from "@calcom/lib/safeStringify";
 import prisma from "@calcom/prisma";
 import { WebhookTriggerEvents } from "@calcom/prisma/enums";
 import type { TrpcSessionUser } from "@calcom/trpc/server/types";
@@ -106,37 +108,24 @@ export const outOfOfficeCreateOrUpdate = async ({ ctx, input }: TBookingRedirect
     throw new TRPCError({ code: "BAD_REQUEST", message: "reason_id_required" });
   }
 
-  // Prevent infinite redirects but consider time ranges
-  const existingOutOfOfficeEntry = await prisma.outOfOfficeEntry.findFirst({
-    select: {
-      userId: true,
-      toUserId: true,
-    },
-    where: {
-      ...(toUserId && { userId: toUserId }),
-      toUserId: oooUserId,
-      // Check for time overlap or collision
-      OR: [
-        // Outside of range
-        {
-          AND: [{ start: { lte: endTimeUtc.toISOString() } }, { end: { gte: startTimeUtc.toISOString() } }],
-        },
-        // Inside of range
-        {
-          AND: [{ start: { gte: startTimeUtc.toISOString() } }, { end: { lte: endTimeUtc.toISOString() } }],
-        },
-      ],
-    },
-  });
-
-  // don't allow infinite redirects
-  if (existingOutOfOfficeEntry) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: input.forUserId
-        ? "ooo_team_redirect_infinite_not_allowed"
-        : "booking_redirect_infinite_not_allowed",
+  if (toUserId !== null) {
+    const reverseRedirect = await prisma.outOfOfficeEntry.findFirst({
+      select: { id: true },
+      where: {
+        userId: toUserId,
+        toUserId: oooUserId,
+        start: { lte: endTimeUtc.toISOString() },
+        end: { gte: startTimeUtc.toISOString() },
+      },
     });
+    if (reverseRedirect) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: input.forUserId
+          ? "ooo_team_redirect_infinite_not_allowed"
+          : "booking_redirect_infinite_not_allowed",
+      });
+    }
   }
 
   const isDuplicateOutOfOfficeEntry = await prisma.outOfOfficeEntry.findFirst({
@@ -377,7 +366,7 @@ export const outOfOfficeCreateOrUpdate = async ({ ctx, input }: TBookingRedirect
   };
 
   await Promise.all(
-    subscribers.map(async (subscriber) => {
+    subscribers.map((subscriber) =>
       sendPayload(
         subscriber.secret,
         WebhookTriggerEvents.OOO_CREATED,
@@ -389,8 +378,13 @@ export const outOfOfficeCreateOrUpdate = async ({ ctx, input }: TBookingRedirect
           version: subscriber.version,
         },
         payload
-      );
-    })
+      ).catch((e) => {
+        logger.error(
+          `Error executing webhook for event: ${WebhookTriggerEvents.OOO_CREATED}, URL: ${subscriber.subscriberUrl}, ooo uuid: ${createdOrUpdatedOutOfOffice.uuid}`,
+          safeStringify(e)
+        );
+      })
+    )
   );
 
   return {};

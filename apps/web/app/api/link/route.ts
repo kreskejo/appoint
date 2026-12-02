@@ -1,8 +1,12 @@
 import process from "node:process";
+import { readBookingLinkToken } from "@calcom/lib/bookingLinkToken";
+import { checkRateLimitAndThrowError } from "@calcom/lib/checkRateLimitAndThrowError";
 import { WEBAPP_URL } from "@calcom/lib/constants";
-import { symmetricDecrypt } from "@calcom/lib/crypto";
+import getIP from "@calcom/lib/getIP";
+import { piiHasher } from "@calcom/lib/server/PiiHasher";
 import { distributedTracing } from "@calcom/lib/tracing/factory";
 import prisma from "@calcom/prisma";
+import { BookingStatus } from "@calcom/prisma/enums";
 import { confirmHandler } from "@calcom/trpc/server/routers/viewer/bookings/confirm.handler";
 import { TRPCError } from "@trpc/server";
 import { defaultResponderForAppDir } from "app/api/defaultResponderForAppDir";
@@ -15,44 +19,8 @@ enum DirectAction {
   REJECT = "reject",
 }
 
-const querySchema = z.object({
-  action: z.nativeEnum(DirectAction),
-  token: z.string(),
-  reason: z.string().optional(),
-});
-
-const decryptedSchema = z.object({
-  bookingUid: z.string(),
-  userId: z.number().int(),
-  platformClientId: z.string().optional(),
-  platformRescheduleUrl: z.string().optional(),
-  platformCancelUrl: z.string().optional(),
-  platformBookingUrl: z.string().optional(),
-});
-
-async function handler(request: NextRequest) {
-  const searchParams = request.nextUrl.searchParams;
-
-  const { action, token, reason } = querySchema.parse(Object.fromEntries(searchParams.entries()));
-
-  const decryptedData = JSON.parse(
-    symmetricDecrypt(decodeURIComponent(token), process.env.CALENDSO_ENCRYPTION_KEY || "")
-  );
-
-  const {
-    bookingUid,
-    userId,
-    platformClientId,
-    platformRescheduleUrl,
-    platformCancelUrl,
-    platformBookingUrl,
-  } = decryptedSchema.parse(decryptedData);
-
-  const booking = await prisma.booking.findUniqueOrThrow({
-    where: { uid: bookingUid },
-  });
-
-  const user = await prisma.user.findUniqueOrThrow({
+function findUser(userId: number) {
+  return prisma.user.findUniqueOrThrow({
     where: { id: userId },
     select: {
       id: true,
@@ -63,6 +31,76 @@ async function handler(request: NextRequest) {
       destinationCalendar: true,
     },
   });
+}
+
+const querySchema = z.object({
+  action: z.nativeEnum(DirectAction),
+  token: z.string().min(1).max(4096),
+  reason: z.string().max(2000).optional(),
+});
+
+/**
+ * One answer for every link that cannot be used: malformed, forged, made for the other action, in the
+ * old unauthenticated format, expired, or naming a booking or user that does not exist. The caller
+ * must not learn which of these it was (the old format answered differently for bad padding, which
+ * made the route a decryption oracle for CALENDSO_ENCRYPTION_KEY).
+ */
+function invalidLinkResponse() {
+  return NextResponse.json({ message: "This link is invalid or has expired." }, { status: 400 });
+}
+
+async function handler(request: NextRequest) {
+  await checkRateLimitAndThrowError({
+    rateLimitingType: "core",
+    identifier: `api:link:${piiHasher.hash(getIP(request))}`,
+  });
+
+  const searchParams = request.nextUrl.searchParams;
+
+  const query = querySchema.safeParse(Object.fromEntries(searchParams.entries()));
+  if (!query.success) return invalidLinkResponse();
+  const { action, token, reason } = query.data;
+
+  let tokenData: ReturnType<typeof readBookingLinkToken>;
+  try {
+    tokenData = readBookingLinkToken({
+      token,
+      action: action === DirectAction.ACCEPT ? "accept" : "reject",
+      key: process.env.CALENDSO_ENCRYPTION_KEY || "",
+    });
+  } catch {
+    return invalidLinkResponse();
+  }
+  const { bookingUid, userId, platformClientId } = tokenData;
+
+  let booking: Awaited<ReturnType<typeof prisma.booking.findUniqueOrThrow>>;
+  let user: Awaited<ReturnType<typeof findUser>>;
+  try {
+    booking = await prisma.booking.findUniqueOrThrow({
+      where: { uid: bookingUid },
+    });
+    user = await findUser(userId);
+  } catch {
+    return invalidLinkResponse();
+  }
+
+  // The link answers a request once. Afterwards it only leads to the booking.
+  if (booking.status !== BookingStatus.PENDING) {
+    return NextResponse.redirect(new URL(`/booking/${bookingUid}`, WEBAPP_URL));
+  }
+
+  // The links in the confirmation mails of a platform booking come from the OAuth client's record.
+  const platformClient = platformClientId
+    ? await prisma.platformOAuthClient.findUnique({
+        where: { id: platformClientId },
+        select: {
+          id: true,
+          bookingRedirectUri: true,
+          bookingCancelRedirectUri: true,
+          bookingRescheduleRedirectUri: true,
+        },
+      })
+    : null;
 
   try {
     await confirmHandler({
@@ -83,12 +121,12 @@ async function handler(request: NextRequest) {
         confirmed: action === DirectAction.ACCEPT,
         reason,
         emailsEnabled: true,
-        platformClientParams: platformClientId
+        platformClientParams: platformClient
           ? {
-              platformClientId,
-              platformRescheduleUrl,
-              platformCancelUrl,
-              platformBookingUrl,
+              platformClientId: platformClient.id,
+              platformRescheduleUrl: platformClient.bookingRescheduleRedirectUri ?? undefined,
+              platformCancelUrl: platformClient.bookingCancelRedirectUri ?? undefined,
+              platformBookingUrl: platformClient.bookingRedirectUri ?? undefined,
             }
           : undefined,
       },

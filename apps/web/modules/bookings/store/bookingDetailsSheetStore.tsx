@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { createStore, useStore } from "zustand";
+import { createStore } from "zustand";
+import { useStoreWithEqualityFn as useStore } from "zustand/traditional";
 
 import { useActiveSegmentFromUrl } from "../hooks/useActiveSegmentFromUrl";
 import { useSelectedBookingUid } from "../hooks/useSelectedBookingUid";

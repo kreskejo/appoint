@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
-import { uuid } from "short-uuid";
+import { v4 as uuid } from "uuid";
 
+import { hashPasswordResetToken } from "@calcom/features/auth/lib/passwordResetRequest";
 import { verifyPassword } from "@calcom/features/auth/lib/verifyPassword";
 import prisma from "@calcom/prisma";
 
@@ -8,9 +9,22 @@ import { test } from "../lib/fixtures";
 
 test.describe.configure({ mode: "parallel" });
 
+/**
+ * The link carries a random token of which only the hash is stored, so the test cannot read it from the
+ * database. Instead of dealing with e-mails it gives the request a token of its own.
+ */
+const giveRequestKnownToken = async (id: string) => {
+  const token = `${uuid()}${uuid()}`;
+  await prisma.resetPasswordRequest.update({
+    where: { id },
+    data: { tokenHash: hashPasswordResetToken(token) },
+  });
+  return token;
+};
+
 test.afterEach(({ users }) => users.deleteAll());
 
-test.describe("Forgot password", async () => {
+test.describe("Forgot password", () => {
   test("Can reset forgotten password", async ({ page, users }) => {
     const user = await users.create();
 
@@ -39,6 +53,12 @@ test.describe("Forgot password", async () => {
       },
     });
 
+    // The row id alone must not open the reset form
+    await page.goto(`/auth/forgot-password/${id}`);
+    await page.waitForSelector("text=That request is expired.");
+
+    const token = await giveRequestKnownToken(id);
+
     // Test when a user changes his email after starting the password reset flow
     await prisma.user.update({
       where: {
@@ -49,7 +69,7 @@ test.describe("Forgot password", async () => {
       },
     });
 
-    await page.goto(`/auth/forgot-password/${id}`);
+    await page.goto(`/auth/forgot-password/${token}`);
 
     await page.waitForSelector("text=That request is expired.");
 
@@ -63,7 +83,7 @@ test.describe("Forgot password", async () => {
       },
     });
 
-    await page.goto(`/auth/forgot-password/${id}`);
+    await page.goto(`/auth/forgot-password/${token}`);
 
     const newPassword = `${user.username}-123CAL-${uuid().toString()}`; // To match the password policy
 
@@ -92,7 +112,7 @@ test.describe("Forgot password", async () => {
     expect(await verifyPassword(newPassword, updatedPassword)).toBeTruthy();
 
     // finally, make sure the same URL cannot be used to reset the password again, as it should be expired.
-    await page.goto(`/auth/forgot-password/${id}`);
+    await page.goto(`/auth/forgot-password/${token}`);
 
     await expect(page.locator(`text=Whoops`)).toBeVisible();
   });
@@ -121,6 +141,8 @@ test.describe("Forgot password", async () => {
         createdAt: "desc",
       },
     });
+
+    const firstToken = await giveRequestKnownToken(firstRequest.id);
 
     await page.goto("/auth/forgot-password");
     await page.waitForSelector("text=Forgot Password?");
@@ -156,10 +178,11 @@ test.describe("Forgot password", async () => {
     expect(firstRequest.id).not.toBe(secondRequest.id);
     expect(firstRequestAfterSecond.expires.getTime()).toBeLessThanOrEqual(new Date().getTime());
 
-    await page.goto(`/auth/forgot-password/${firstRequest.id}`);
+    await page.goto(`/auth/forgot-password/${firstToken}`);
     await expect(page.locator(`text=Whoops`)).toBeVisible();
 
-    await page.goto(`/auth/forgot-password/${secondRequest.id}`);
+    const secondToken = await giveRequestKnownToken(secondRequest.id);
+    await page.goto(`/auth/forgot-password/${secondToken}`);
     await expect(page.getByRole("heading", { name: "Reset Password" })).toBeVisible();
   });
 });

@@ -11,6 +11,11 @@ import {
   incrementView,
 } from "./embed-iframe/lib/embedStore";
 import {
+  getTargetOriginForParent,
+  isMessageFromEmbedder,
+  sanitizeEventDetailForParent,
+} from "./embed-iframe/lib/parentMessaging";
+import {
   runAsap,
   isBookerReady,
   isLinkReady,
@@ -350,7 +355,7 @@ export const methods = {
 
     if (stylesConfig) {
       console.warn(
-        "Cal.diy Embed: `styles` prop is deprecated. Use `cssVarsPerTheme` instead to achieve the same effect. Here is a list of CSS variables that are supported. https://github.com/calcom/cal.diy/blob/main/packages/config/tailwind-preset.js#L19"
+        "Appoint Embed: `styles` prop is deprecated. Use `cssVarsPerTheme` instead to achieve the same effect. Here is a list of CSS variables that are supported. https://github.com/calcom/cal.diy/blob/main/packages/config/tailwind-preset.js#L19"
       );
     }
 
@@ -513,11 +518,35 @@ const messageParent = (data: CustomEvent["detail"]) => {
   parent.postMessage(
     {
       originator: "CAL",
-      ...data,
+      // The embedding page is a third party: no attendee data beyond the documented event fields
+      ...sanitizeEventDetailForParent(data),
     },
-    "*"
+    getTargetOriginForParent()
   );
 };
+
+/**
+ * Runs an instruction sent by the embedding page. Messages from any other window (a page that opened or
+ * frames the embedding page, sibling frames) are ignored, and so are instructions to a page that isn't
+ * shown as an embed at all.
+ */
+export function handleMessageFromParent(e: MessageEvent) {
+  const data: Message = e.data;
+  if (!data || typeof data !== "object") {
+    return;
+  }
+  const method: keyof typeof interfaceWithParent = data.method;
+  if (data.originator !== "CAL" || typeof method !== "string") {
+    return;
+  }
+  if (!window?.isEmbed?.() || !isMessageFromEmbedder(e)) {
+    return;
+  }
+  if (!Object.prototype.hasOwnProperty.call(interfaceWithParent, method)) {
+    return;
+  }
+  interfaceWithParent[method]?.(data.arg as never);
+}
 
 function main() {
   if (!isBrowser) {
@@ -547,7 +576,7 @@ function main() {
   // If embed link is opened in top, and not in iframe. Let the page be visible.
   if (top === window) {
     showPageAsNonEmbed();
-    // We would want to avoid a situation where Cal.diy embeds cal.com and then embed-iframe is in the top as well. In such case, we would want to avoid infinite loop of events being passed.
+    // We would want to avoid a situation where Appoint embeds cal.com and then embed-iframe is in the top as well. In such case, we would want to avoid infinite loop of events being passed.
     log("Embed SDK Skipped as we are in top");
     return;
   }
@@ -556,16 +585,7 @@ function main() {
     url.searchParams.get("cal.skipSlotsFetch") !== "true";
   log(`Slots will ${willSlotsBeFetched ? "" : "NOT "}be fetched`);
 
-  window.addEventListener("message", (e) => {
-    const data: Message = e.data;
-    if (!data) {
-      return;
-    }
-    const method: keyof typeof interfaceWithParent = data.method;
-    if (data.originator === "CAL" && typeof method === "string") {
-      interfaceWithParent[method]?.(data.arg as never);
-    }
-  });
+  window.addEventListener("message", handleMessageFromParent);
 
   document.addEventListener("click", (e) => {
     if (!e.target || !(e.target instanceof Node)) {

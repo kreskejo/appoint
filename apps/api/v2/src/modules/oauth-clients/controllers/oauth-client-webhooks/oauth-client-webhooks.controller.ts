@@ -1,3 +1,4 @@
+import { MembershipRolesGuard } from "@/modules/auth/guards/membership-roles/membership-roles.guard";
 import { SUCCESS_STATUS, X_CAL_SECRET_KEY } from "@calcom/platform-constants";
 import { MembershipRole } from "@calcom/platform-libraries";
 import { SkipTakePagination } from "@calcom/platform-types";
@@ -28,7 +29,7 @@ import { OAuthClientGuard } from "../../guards/oauth-client-guard";
   path: "/v2/oauth-clients/:clientId/webhooks",
   version: API_VERSIONS_VALUES,
 })
-@UseGuards(ApiAuthGuard, OAuthClientGuard)
+@UseGuards(ApiAuthGuard, OAuthClientGuard, MembershipRolesGuard)
 @DocsTags("Deprecated: Platform / Webhooks")
 @ApiHeader({
   name: X_CAL_SECRET_KEY,

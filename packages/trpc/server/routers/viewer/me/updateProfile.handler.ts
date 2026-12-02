@@ -3,16 +3,18 @@ import { sendChangeOfEmailVerification } from "@calcom/features/auth/lib/verifyE
 import { FeaturesRepository } from "@calcom/features/flags/features.repository";
 import { checkUsername } from "@calcom/features/profile/lib/checkUsername";
 import { ScheduleRepository } from "@calcom/features/schedules/repositories/ScheduleRepository";
+import { getTranslation } from "@calcom/i18n/server";
 import hasKeyInMetadata from "@calcom/lib/hasKeyInMetadata";
+import { verifyPassword } from "@calcom/features/auth/lib/verifyPassword";
 import { HttpError } from "@calcom/lib/http-error";
 import logger from "@calcom/lib/logger";
 import { uploadAvatar } from "@calcom/lib/server/avatar";
-import { getTranslation } from "@calcom/i18n/server";
 import { resizeBase64Image } from "@calcom/lib/server/resizeBase64Image";
 import slugify from "@calcom/lib/slugify";
 import { validateBookerLayouts } from "@calcom/lib/validateBookerLayouts";
 import { prisma } from "@calcom/prisma";
 import { Prisma } from "@calcom/prisma/client";
+import { IdentityProvider } from "@calcom/prisma/enums";
 import { userMetadata as userMetadataSchema } from "@calcom/prisma/zod-utils";
 import type { TrpcSessionUser } from "@calcom/trpc/server/types";
 import type { JsonValue } from "@calcom/types/Json";
@@ -24,7 +26,9 @@ import { type TUpdateProfileInputSchema, updateUserMetadataAllowedKeys } from ".
 const getBillingProviderService = async (..._args: unknown[]) => ({
   createCustomer: async (..._a: unknown[]) => null,
   getCustomer: async (..._a: unknown[]) => null,
-  getSubscriptions: async (..._a: unknown[]): Promise<{ items: { data: { price: { id: string } }[] }; status: string }[]> => [],
+  getSubscriptions: async (
+    ..._a: unknown[]
+  ): Promise<{ items: { data: { price: { id: string } }[] }; status: string }[]> => [],
   updateCustomer: async (..._a: unknown[]) => null,
 });
 const updateNewTeamMemberEventTypes = async (..._args: unknown[]) => {};
@@ -46,7 +50,7 @@ export const updateProfileHandler = async ({ ctx, input }: UpdateProfileOptions)
   const featuresRepository = new FeaturesRepository(prisma);
   const emailVerification = await featuresRepository.checkIfFeatureIsEnabledGlobally("email-verification");
 
-  const { travelSchedules, ...rest } = input;
+  const { travelSchedules, currentPassword, ...rest } = input;
 
   const secondaryEmails = input?.secondaryEmails || [];
   delete input.secondaryEmails;
@@ -113,7 +117,34 @@ export const updateProfileHandler = async ({ ctx, input }: UpdateProfileOptions)
       });
     }
   }
-  const hasEmailBeenChanged = data.email && user.email !== data.email;
+  const normalizedCurrentEmail = user.email.toLowerCase();
+  const hasEmailBeenChanged = data.email && normalizedCurrentEmail !== data.email;
+
+  // The address is what a password reset goes to. The profile form asks for the password before it changes
+  // the address; the proof has to reach this call, or a hijacked session could skip the question.
+  if (hasEmailBeenChanged && user.identityProvider === IdentityProvider.CAL) {
+    const userPassword = await prisma.userPassword.findUnique({
+      where: { userId: user.id },
+      select: { hash: true },
+    });
+    if (userPassword?.hash) {
+      if (!currentPassword || !(await verifyPassword(currentPassword, userPassword.hash))) {
+        throw new TRPCError({ code: "UNAUTHORIZED", message: "incorrect_password" });
+      }
+    }
+  }
+
+  if (!hasEmailBeenChanged && user.email !== normalizedCurrentEmail) {
+    const emailTaken = await prisma.user.findFirst({
+      where: { email: normalizedCurrentEmail, id: { not: user.id } },
+      select: { id: true },
+    });
+    if (emailTaken) {
+      delete data.email;
+    } else {
+      data.email = normalizedCurrentEmail;
+    }
+  }
 
   let secondaryEmail:
     | {
@@ -162,7 +193,13 @@ export const updateProfileHandler = async ({ ctx, input }: UpdateProfileOptions)
       input.avatarUrl.startsWith("data:image/jpg;base64,"))
   ) {
     data.avatarUrl = await uploadAvatar({
-      avatar: await resizeBase64Image(input.avatarUrl),
+      avatar: await resizeBase64Image(input.avatarUrl).catch((error: unknown) => {
+        // Oversized, undecodable or mislabelled images are the caller's mistake, not a server error
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: error instanceof Error ? error.message : "Invalid image",
+        });
+      }),
       userId: user.id,
     });
   }

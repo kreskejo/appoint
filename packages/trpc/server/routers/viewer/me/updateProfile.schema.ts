@@ -1,3 +1,4 @@
+import { BIO_MAX_LENGTH } from "@calcom/lib/bio";
 import { FULL_NAME_LENGTH_MAX_LIMIT } from "@calcom/lib/constants";
 import { timeZoneSchema } from "@calcom/lib/dayjs/timeZone.schema";
 import { bookerLayouts, userMetadata } from "@calcom/prisma/zod-utils";
@@ -8,7 +9,7 @@ export type TUpdateUserMetadataAllowedKeys = {
   defaultBookerLayouts?: z.infer<typeof bookerLayouts>;
 };
 
-export const updateUserMetadataAllowedKeys: z.ZodType<TUpdateUserMetadataAllowedKeys> = z.object({
+export const updateUserMetadataAllowedKeys: z.ZodType<TUpdateUserMetadataAllowedKeys, TUpdateUserMetadataAllowedKeys> = z.object({
   sessionTimeout: z.number().optional(), // Minutes
   defaultBookerLayouts: bookerLayouts.optional(),
 });
@@ -45,6 +46,7 @@ export type TUpdateProfileInputSchemaInput = {
     email: string;
     isDeleted?: boolean;
   }[];
+  currentPassword?: string;
 };
 
 export type TUpdateProfileInputSchema = {
@@ -79,17 +81,21 @@ export type TUpdateProfileInputSchema = {
     email: string;
     isDeleted: boolean;
   }[];
+  /** Needed to change the e-mail address of an account that signs in with a password. Never stored. */
+  currentPassword?: string;
 };
 
 export const ZUpdateProfileInputSchema: z.ZodType<
   TUpdateProfileInputSchema,
-  z.ZodTypeDef,
   TUpdateProfileInputSchemaInput
 > = z.object({
   username: z.string().optional(),
   name: z.string().max(FULL_NAME_LENGTH_MAX_LIMIT).optional(),
-  email: z.string().optional(),
-  bio: z.string().optional(),
+  email: z.string().toLowerCase().optional(),
+  bio: z
+    .string()
+    .max(BIO_MAX_LENGTH, { message: `The bio must not be longer than ${BIO_MAX_LENGTH} characters` })
+    .optional(),
   avatarUrl: z.string().nullable().optional(),
   timeZone: timeZoneSchema.optional(),
   weekStart: z.string().optional(),
@@ -125,4 +131,5 @@ export const ZUpdateProfileInputSchema: z.ZodType<
       })
     )
     .optional(),
+  currentPassword: z.string().max(1024).optional(),
 });

@@ -83,7 +83,7 @@ export default function ForgotPassword(props: PageProps) {
     debouncedHandleSubmitPasswordRequest({ email });
   };
 
-  const Success = () => {
+  const renderSuccess = () => {
     return (
       <div className="stack-y-6 text-sm leading-normal ">
         <p className="">{t("password_reset_email", { email })}</p>
@@ -109,7 +109,7 @@ export default function ForgotPassword(props: PageProps) {
           </>
         )
       }>
-      {success && <Success />}
+      {success && renderSuccess()}
       {!success && (
         <>
           <div className="stack-y-6">{error && <p className="text-red-600">{error.message}</p>}</div>

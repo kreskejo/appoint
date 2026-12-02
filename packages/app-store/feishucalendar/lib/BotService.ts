@@ -1,3 +1,4 @@
+import { productName as APP_NAME } from "@calcom/i18n/brand";
 import logger from "@calcom/lib/logger";
 
 import { FEISHU_HOST } from "../common";
@@ -7,12 +8,12 @@ const log = logger.getSubLogger({ prefix: [`[[FeishuTenantCredential]`] });
 
 const msg = {
   en_us: {
-    title: "Welcome to Cal.diy!",
+    title: `Welcome to ${APP_NAME}!`,
     content: [
       [
         {
           tag: "text",
-          text: "Cal.diy is an open source scheduling infrastructure.",
+          text: `${APP_NAME} is an open source scheduling infrastructure.`,
         },
       ],
       [

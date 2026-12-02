@@ -12,7 +12,6 @@ import tasker from "@calcom/features/tasker";
 import getWebhooks from "@calcom/features/webhooks/lib/getWebhooks";
 import sendPayload from "@calcom/features/webhooks/lib/sendOrSchedulePayload";
 import type { EventPayloadType, EventTypeInfo } from "@calcom/features/webhooks/lib/sendPayload";
-import { getVideoCallUrlFromCalEvent } from "@calcom/lib/CalEventParser";
 import { getTeamIdFromEventType } from "@calcom/lib/getTeamIdFromEventType";
 import { HttpError as HttpCode } from "@calcom/lib/http-error";
 import logger from "@calcom/lib/logger";
@@ -38,6 +37,24 @@ export async function handlePaymentSuccess(params: {
     paymentId,
   });
   log.debug(`handling payment success for bookingId ${bookingId}`);
+
+  // The payment has to be the one of this booking and of the app whose (signed) notification is being
+  // handled: a provider's webhook must not settle a payment that was created through another app.
+  // A payment that is already settled is not processed again (providers repeat notifications).
+  const paymentToSettle = await prisma.payment.findUnique({
+    where: { id: paymentId },
+    select: { success: true, appId: true, bookingId: true },
+  });
+  if (!paymentToSettle || paymentToSettle.bookingId !== bookingId) {
+    throw new HttpCode({ statusCode: 400, message: "Payment does not belong to this booking" });
+  }
+  // (Rows without an app are older than the column; the webhook handlers look payments up by app.)
+  if (paymentToSettle.appId && paymentToSettle.appId !== appSlug) {
+    throw new HttpCode({ statusCode: 400, message: "Payment was not created by this payment app" });
+  }
+  if (paymentToSettle.success) {
+    throw new HttpCode({ statusCode: 200, message: `Payment of booking '${bookingId}' was already processed.` });
+  }
   const { booking, user: userWithCredentials, evt, eventType } = await getBooking(bookingId);
   try {
     await tasker.cancelWithReference(booking.uid, "sendAwaitingPaymentEmail");

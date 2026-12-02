@@ -79,9 +79,8 @@ test.describe("Change Booking Page Theme Test", () => {
     //Go to the profile page and check if the theme is dark
     await page.goto(`/${pro.username}`);
     await page.reload();
-    await page.waitForLoadState("domcontentloaded"); // Fix the race condition
-    const htmlClass = await page.getAttribute("html", "class");
-    expect(htmlClass).toContain("dark");
+    // The page sets the class from a script once it runs, so the class is waited for instead of read once.
+    await expect(page.locator("html")).toHaveClass(/dark/);
   });
 
   test("change booking page theme to light", async ({ page, users }) => {

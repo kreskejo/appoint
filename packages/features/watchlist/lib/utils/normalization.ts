@@ -107,33 +107,51 @@ export function normalizeUsername(username: string): string {
  * Gets the wildcard pattern that could match a given domain.
  * Used to check if a wildcard entry (*.domain.com) would block this domain.
  *
- * Simply strips the first part before the first `.` and adds `*.` prefix.
- * Only returns a pattern if the parent domain has at least 2 parts (to avoid *.com).
+ * Every parent domain gets a pattern, so that an entry for a domain also covers sub-domains of any
+ * depth (the entry `*.bad.example` has to be found for `x.y.bad.example` too). Parents that are a
+ * single label (`*.com`) are left out.
  *
  * Example:
  * - Input: "app.cal.com" -> Output: ["*.cal.com"]
- * - Input: "bloody-hell.cal.co.uk" -> Output: ["*.cal.co.uk"]
+ * - Input: "x.y.cal.com" -> Output: ["*.y.cal.com", "*.cal.com"]
  * - Input: "cal.com" -> Output: [] (parent would be just "com")
  * - Input: "example.co.uk" -> Output: ["*.co.uk"]
  *
  * @param domain - Normalized domain (without @ prefix)
- * @returns Array with single wildcard pattern, or empty if no valid parent domain
+ * @returns Wildcard patterns from the closest parent to the furthest, or empty if no valid parent domain
  */
 export function getWildcardPatternsForDomain(domain: string): string[] {
-  const firstDotIndex = domain.indexOf(".");
-
-  if (firstDotIndex === -1 || firstDotIndex === domain.length - 1) {
-    return [];
+  const patterns: string[] = [];
+  let rest = domain;
+  // 10 levels are far more than any real mail domain has; the loop is bounded for odd input
+  for (let depth = 0; depth < 10; depth++) {
+    const firstDotIndex = rest.indexOf(".");
+    if (firstDotIndex === -1 || firstDotIndex === rest.length - 1) break;
+    rest = rest.slice(firstDotIndex + 1);
+    // Only parents with at least one dot (e.g., "cal.com" not "com")
+    if (!rest.includes(".")) break;
+    patterns.push(`*.${rest}`);
   }
+  return patterns;
+}
 
-  const parentDomain = domain.slice(firstDotIndex + 1);
+/**
+ * The address without a "+tag" in its local part (user+anything@example.com -> user@example.com).
+ * A blocked address must not get around the block by adding a tag.
+ */
+export function stripEmailPlusTag(normalizedEmail: string): string {
+  const atIndex = normalizedEmail.lastIndexOf("@");
+  if (atIndex <= 0) return normalizedEmail;
+  const local = normalizedEmail.slice(0, atIndex);
+  const plusIndex = local.indexOf("+");
+  if (plusIndex <= 0) return normalizedEmail;
+  return `${local.slice(0, plusIndex)}${normalizedEmail.slice(atIndex)}`;
+}
 
-  // Only return pattern if parent domain has at least one dot (e.g., "cal.com" not "com")
-  if (!parentDomain.includes(".")) {
-    return [];
-  }
-
-  return [`*.${parentDomain}`];
+/** The values an EMAIL entry may have to block this address: the address itself and its tag-less form. */
+export function getEmailLookupVariants(normalizedEmail: string): string[] {
+  const withoutTag = stripEmailPlusTag(normalizedEmail);
+  return withoutTag === normalizedEmail ? [normalizedEmail] : [normalizedEmail, withoutTag];
 }
 
 /**

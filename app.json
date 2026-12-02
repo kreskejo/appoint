@@ -1,8 +1,7 @@
 {
-  "name": "Cal.diy",
+  "name": "Appoint",
   "description": "Open Source Scheduling",
-  "repository": "https://github.com/calcom/cal.diy",
-  "logo": "https://cal.com/android-chrome-512x512.png",
+  "repository": "https://github.com/kreskejo/appoint",
   "keywords": ["react", "typescript", "node", "nextjs", "prisma", "postgres", "trpc"],
   "addons": [
     {
@@ -20,8 +19,7 @@
       "required": "true"
     },
     "CALENDSO_ENCRYPTION_KEY": {
-      "description": "Application Key for symmetric encryption and decryption. Must be 32 bytes for AES256 encryption algorithm.",
-      "value": "secret",
+      "description": "Application key for encryption of stored credentials and for signed tokens. Must be exactly 32 characters. Create your own with `openssl rand -base64 24` and paste it here; the app refuses to start with a placeholder or a shorter value.",
       "required": "true"
     },
     "NEXTAUTH_URL": {
@@ -79,10 +77,6 @@
     "EMAIL_SERVER_PASSWORD": {
       "description": "Configures the global SMTP server password",
       "value": "<gmail_app_password>"
-    },
-    "NEXT_PUBLIC_TEAM_IMPERSONATION": {
-      "description": "Set the following value to true if you wish to enable Team Impersonation",
-      "value": "false"
     },
     "NEXT_PUBLIC_AVAILABILITY_SCHEDULE_INTERVAL": {
       "description": "Control time intervals on a user's Schedule availability",

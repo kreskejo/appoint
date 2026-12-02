@@ -3,12 +3,15 @@ import {
   SENDER_NAME,
   SUPPORT_MAIL_ADDRESS,
 } from "@calcom/lib/constants";
+import { getSafeGreetingName } from "../../lib/getSafeGreetingName";
 import type { EmailVerifyCode } from "../../lib/types/email-types";
 import { BaseEmailHtml } from "../components";
 
 export const VerifyEmailByCode = (
   props: EmailVerifyCode & Partial<React.ComponentProps<typeof BaseEmailHtml>>
 ) => {
+  // Rendered for anyone who asks, for any address: never greet with free text of the requester
+  const greetingName = getSafeGreetingName(props.user.name);
   return (
     <BaseEmailHtml
       hideLogo={props.hideLogo}
@@ -31,7 +34,7 @@ export const VerifyEmailByCode = (
         <>{props.language("verify_email_email_header")}</>
       </p>
       <p style={{ fontWeight: 400 }}>
-        <>{props.language("hi_user_name", { name: props.user.name })}!</>
+        <>{greetingName ? props.language("hi_user_name", { name: greetingName }) : props.language("hi")}!</>
       </p>
       <div style={{ lineHeight: "6px" }}>
         <p style={{ fontWeight: 400, lineHeight: "24px" }}>

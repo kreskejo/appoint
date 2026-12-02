@@ -1,3 +1,4 @@
+import { productName as APP_NAME } from "@calcom/i18n/brand";
 import logger from "@calcom/lib/logger";
 import prisma from "@calcom/prisma";
 import type {
@@ -90,7 +91,7 @@ class BasecampCalendarService implements Calendar {
       hour12: true,
       minute: "numeric",
     });
-    const baseString = `<div>Event title: ${event.title}<br/>Date and time: ${date}, ${startTime} - ${endTime} ${timeZone}<br/>View on Cal.diy: <a target="_blank" rel="noreferrer" class="autolinked" data-behavior="truncate" href="https://app.cal.com/booking/${event.uid}">https://app.cal.com/booking/${event.uid}</a> `;
+    const baseString = `<div>Event title: ${event.title}<br/>Date and time: ${date}, ${startTime} - ${endTime} ${timeZone}<br/>View on ${APP_NAME}: <a target="_blank" rel="noreferrer" class="autolinked" data-behavior="truncate" href="https://app.cal.com/booking/${event.uid}">https://app.cal.com/booking/${event.uid}</a> `;
     const guestString = `<br/>Guests: ${event.attendees.reduce((acc, attendee) => {
       return `${acc}<br/><a target="_blank" rel="noreferrer" class="autolinked" data-behavior="truncate" href="mailto:${attendee.email}">${attendee.email}</a>`;
     }, "")}`;
@@ -117,7 +118,7 @@ class BasecampCalendarService implements Calendar {
           },
           body: JSON.stringify({
             description,
-            summary: `Cal.diy: ${event.title}`,
+            summary: `${APP_NAME}: ${event.title}`,
             starts_at: new Date(event.startTime).toISOString(),
             ends_at: new Date(event.endTime).toISOString(),
           }),
@@ -160,7 +161,7 @@ class BasecampCalendarService implements Calendar {
           },
           body: JSON.stringify({
             description,
-            summary: `Cal.diy: ${event.title}`,
+            summary: `${APP_NAME}: ${event.title}`,
             starts_at: new Date(event.startTime).toISOString(),
             ends_at: new Date(event.endTime).toISOString(),
           }),

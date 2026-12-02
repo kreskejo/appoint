@@ -4,6 +4,7 @@ import { WatchlistType } from "../types";
 import {
   domainMatchesWatchlistEntry,
   extractDomainFromEmail,
+  getEmailLookupVariants,
   getWildcardPatternsForDomain,
   normalizeDomain,
   normalizeEmail,
@@ -24,15 +25,17 @@ export class OrganizationBlockingService implements IBlockingService {
     const normalizedEmail = normalizeEmail(email);
     const normalizedDomain = extractDomainFromEmail(normalizedEmail);
     const wildcardPatterns = getWildcardPatternsForDomain(normalizedDomain);
+    // user+tag@example.com is also blocked by an entry for user@example.com
+    const emailVariants = getEmailLookupVariants(normalizedEmail);
 
     const blockingEntries = await this.deps.orgRepo.findBlockingEntriesForEmailsAndDomains({
-      emails: [normalizedEmail],
+      emails: emailVariants,
       domains: [normalizedDomain, ...wildcardPatterns],
       organizationId,
     });
 
     const emailEntry = blockingEntries.find(
-      (entry) => entry.type === WatchlistType.EMAIL && entry.value.toLowerCase() === normalizedEmail
+      (entry) => entry.type === WatchlistType.EMAIL && emailVariants.includes(entry.value.toLowerCase())
     );
 
     if (emailEntry) {
@@ -86,7 +89,7 @@ export class OrganizationBlockingService implements IBlockingService {
     }
 
     const blockingEntries = await this.deps.orgRepo.findBlockingEntriesForEmailsAndDomains({
-      emails: normalizedEmails,
+      emails: Array.from(new Set(normalizedEmails.flatMap((email) => getEmailLookupVariants(email)))),
       domains: Array.from(allDomainsAndPatterns),
       organizationId,
     });
@@ -104,7 +107,9 @@ export class OrganizationBlockingService implements IBlockingService {
 
     for (const email of normalizedEmails) {
       const domain = emailToDomain.get(email) || "";
-      const emailEntry = emailEntries.get(email);
+      const emailEntry = getEmailLookupVariants(email)
+        .map((variant) => emailEntries.get(variant))
+        .find((entry) => entry !== undefined);
 
       if (emailEntry) {
         result.set(email, {

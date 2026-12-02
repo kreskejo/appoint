@@ -20,7 +20,6 @@ import {
   WEBSITE_TERMS_URL,
   WEBSITE_URL,
 } from "@calcom/lib/constants";
-import { isENVDev } from "@calcom/lib/env";
 import { fetchUsername } from "@calcom/lib/fetchUsername";
 import { pushGTMEvent } from "@calcom/lib/gtm";
 import { useCompatSearchParams } from "@calcom/lib/hooks/useCompatSearchParams";
@@ -37,7 +36,6 @@ import { CheckboxField, Form, PasswordField, SelectField, TextField } from "@cal
 import { Icon } from "@calcom/ui/components/icon";
 import { showToast } from "@calcom/ui/components/toast";
 import { InfoIcon, ShieldCheckIcon, StarIcon } from "@coss/ui/icons";
-import { Analytics as DubAnalytics } from "@dub/analytics/react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { getServerSideProps } from "@lib/signup/getServerSideProps";
 import dynamic from "next/dynamic";
@@ -362,15 +360,6 @@ export default function Signup({
               />
             </>
           )}
-          <DubAnalytics
-            apiHost="/_proxy/dub"
-            cookieOptions={{
-              domain: isENVDev ? undefined : `.${new URL(WEBSITE_URL).hostname}`,
-            }}
-            domainsConfig={{
-              refer: "refer.cal.com",
-            }}
-          />
         </>
       ) : null}
       <div
@@ -582,8 +571,8 @@ export default function Signup({
                         disabled={
                           !!formMethods.formState.errors.username ||
                           !!formMethods.formState.errors.email ||
-                          !formMethods.getValues("email") ||
-                          !formMethods.getValues("password") ||
+                          !watch("email") ||
+                          !watch("password") ||
                           (CLOUDFLARE_SITE_ID && !process.env.NEXT_PUBLIC_IS_E2E && !watch("cfToken")) ||
                           isSubmitting ||
                           usernameTaken
@@ -742,29 +731,31 @@ export default function Signup({
                         {t("sign_in")}
                       </Link>
                     </div>
-                    <div className="text-subtle">
-                      <ServerTrans
-                        t={t}
-                        i18nKey="signing_up_terms"
-                        values={{ appName: APP_NAME }}
-                        components={[
-                          <Link
-                            className="text-emphasis hover:underline"
-                            key="terms"
-                            href={`${WEBSITE_TERMS_URL}`}
-                            target="_blank">
-                            Terms
-                          </Link>,
-                          <Link
-                            className="text-emphasis hover:underline"
-                            key="privacy"
-                            href={`${WEBSITE_PRIVACY_POLICY_URL}`}
-                            target="_blank">
-                            Privacy Policy.
-                          </Link>,
-                        ]}
-                      />
-                    </div>
+                    {WEBSITE_TERMS_URL && WEBSITE_PRIVACY_POLICY_URL && (
+                      <div className="text-subtle">
+                        <ServerTrans
+                          t={t}
+                          i18nKey="signing_up_terms"
+                          values={{ appName: APP_NAME }}
+                          components={[
+                            <Link
+                              className="text-emphasis hover:underline"
+                              key="terms"
+                              href={`${WEBSITE_TERMS_URL}`}
+                              target="_blank">
+                              Terms
+                            </Link>,
+                            <Link
+                              className="text-emphasis hover:underline"
+                              key="privacy"
+                              href={`${WEBSITE_PRIVACY_POLICY_URL}`}
+                              target="_blank">
+                              Privacy Policy.
+                            </Link>,
+                          ]}
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               </>
@@ -779,7 +770,7 @@ export default function Signup({
                     <img
                       src="/product-cards/product-of-the-day.svg"
                       className="h-[34px] w-full dark:invert"
-                      alt="Cal.diy was Product of the Day at ProductHunt"
+                      alt="Product of the Day at ProductHunt"
                     />
                   </div>
                   <div>
@@ -787,7 +778,7 @@ export default function Signup({
                     <img
                       src="/product-cards/product-of-the-week.svg"
                       className="h-[34px] w-full dark:invert"
-                      alt="Cal.diy was Product of the Week at ProductHunt"
+                      alt="Product of the Week at ProductHunt"
                     />
                   </div>
                   <div>
@@ -795,7 +786,7 @@ export default function Signup({
                     <img
                       src="/product-cards/product-of-the-month.svg"
                       className="h-[34px] w-full dark:invert"
-                      alt="Cal.diy was Product of the Month at ProductHunt"
+                      alt="Product of the Month at ProductHunt"
                     />
                   </div>
                 </div>
@@ -828,12 +819,12 @@ export default function Signup({
               </>
             )}
             <div className="hidden rounded-tl-2xl rounded-br-none rounded-bl-2xl border border-default border-r-0 border-dashed bg-black/3 lg:block lg:py-[6px] lg:pl-[6px] dark:bg-white/5">
-              <img className="block dark:hidden" src="/mock-event-type-list.svg" alt="Cal.diy Booking Page" />
+              <img className="block dark:hidden" src="/mock-event-type-list.svg" alt={`${APP_NAME} Booking Page`} />
               {/* eslint-disable @next/next/no-img-element */}
               <img
                 className="hidden dark:block"
                 src="/mock-event-type-list-dark.svg"
-                alt="Cal.diy Booking Page"
+                alt={`${APP_NAME} Booking Page`}
               />
             </div>
             <div className="mt-8 mr-12 hidden h-full w-full grid-cols-3 gap-4 overflow-hidden lg:grid">
@@ -847,9 +838,7 @@ export default function Signup({
                     <p>
                       {t(
                         feature.description,
-                        feature.i18nOptions && {
-                          ...feature.i18nOptions,
-                        }
+                        { ...feature.i18nOptions }
                       )}
                     </p>
                   </div>

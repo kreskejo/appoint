@@ -1,5 +1,6 @@
 "use client";
 
+import type { JSX } from "react";
 import { VERSION_2024_06_14 } from "@calcom/platform-constants";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
@@ -80,6 +81,9 @@ export function CalProvider({
   useEffect(() => {
     if (accessToken) {
       queryClient.resetQueries();
+    } else {
+      // The user is gone (sign-out without a page load): nothing fetched for them stays in the cache.
+      queryClient.clear();
     }
   }, [accessToken]);
 

@@ -5,7 +5,7 @@ import { TimezoneSelectComponent } from "@calcom/features/timezone/components/Ti
 import { CALCOM_VERSION } from "@calcom/lib/constants";
 import { trpc } from "@calcom/trpc/react";
 import { useMemo } from "react";
-import type { Props as SelectProps } from "react-timezone-select";
+import type { TimezoneSelectProps as SelectProps } from "@calcom/features/timezone/components/TimezoneSelectComponent";
 
 const SELECT_SEARCH_DATA: Timezones = [
   { label: "San Francisco", timezone: "America/Los_Angeles" },

@@ -1,3 +1,4 @@
+import { sealOAuthState } from "@/lib/oauth-state/oauth-state";
 import { OAuthCalendarApp } from "@/platform/calendars/calendars.interface";
 import { CalendarState } from "@/platform/calendars/controllers/calendars.controller";
 import { CalendarsService } from "@/platform/calendars/services/calendars.service";
@@ -75,7 +76,7 @@ export class OutlookService implements OAuthCalendarApp {
       client_id,
       prompt: "select_account",
       redirect_uri: this.redirectUri,
-      state: JSON.stringify(state),
+      state: sealOAuthState(JSON.stringify(state)),
     };
 
     const query = stringify(params);

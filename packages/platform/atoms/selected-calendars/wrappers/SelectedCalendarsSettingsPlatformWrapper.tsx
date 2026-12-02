@@ -1,7 +1,9 @@
+import { WEBAPP_URL } from "@calcom/lib/constants";
 import { useState } from "react";
 
 import { useLocale } from "@calcom/lib/hooks/useLocale";
 import type { CALENDARS } from "@calcom/platform-constants";
+// biome-ignore lint/style/noRestrictedImports: inherited; QueryCell only renders the states of a query and pulls in no server code
 import { QueryCell } from "@calcom/trpc/components/QueryCell";
 import cn from "@calcom/ui/classNames";
 import { Alert } from "@calcom/ui/components/alert";
@@ -117,7 +119,7 @@ export const SelectedCalendarsSettingsPlatformWrapper = ({
                           shouldHighlight
                           slug={connectedCalendar.integration.slug}
                           title={connectedCalendar.integration.name}
-                          logo={`https://app.cal.com${connectedCalendar.integration.logo}`}
+                          logo={`${WEBAPP_URL}${connectedCalendar.integration.logo}`}
                           description={
                             connectedCalendar.primary?.email ?? connectedCalendar.integration.description
                           }

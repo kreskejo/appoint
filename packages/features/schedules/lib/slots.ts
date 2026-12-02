@@ -20,7 +20,6 @@ export type GetSlots = {
   showOptimizedSlots?: boolean | null;
   datesOutOfOfficeTimeZone?: string;
 };
-export type TimeFrame = { userIds?: number[]; startTime: number; endTime: number };
 
 const minimumOfOne = (input: number) => (input < 1 ? 1 : input);
 

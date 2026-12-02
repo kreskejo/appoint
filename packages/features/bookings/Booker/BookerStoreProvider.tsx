@@ -2,7 +2,7 @@
 
 import { createContext, type ReactNode, useContext, useEffect, useRef } from "react";
 import type { StoreApi } from "zustand";
-import { useStore } from "zustand";
+import { useStoreWithEqualityFn as useStore } from "zustand/traditional";
 import { type BookerStore, createBookerStore, type StoreInitializeType } from "./store";
 
 export const BookerStoreContext = createContext<StoreApi<BookerStore> | null>(null);
@@ -12,7 +12,7 @@ export interface BookerStoreProviderProps {
 }
 
 export const BookerStoreProvider = ({ children }: BookerStoreProviderProps) => {
-  const storeRef = useRef<StoreApi<BookerStore>>();
+  const storeRef = useRef<StoreApi<BookerStore> | undefined>(undefined);
   if (!storeRef.current) {
     storeRef.current = createBookerStore();
   }

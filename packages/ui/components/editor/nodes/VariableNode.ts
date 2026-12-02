@@ -10,8 +10,13 @@ export class VariableNode extends TextNode {
     return new VariableNode(node.__text, node.__key);
   }
 
-  constructor(text: string, key?: NodeKey) {
+  // Lexical builds nodes without arguments when it reads a saved editor state, hence the default.
+  constructor(text = "", key?: NodeKey) {
     super(text, key);
+  }
+
+  static importJSON(serializedNode: SerializedTextNode): VariableNode {
+    return $createVariableNode().updateFromJSON(serializedNode);
   }
 
   createDOM(config: EditorConfig): HTMLElement {

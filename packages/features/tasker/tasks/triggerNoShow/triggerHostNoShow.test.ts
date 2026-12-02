@@ -53,7 +53,7 @@ describe("Trigger Host No Show:", () => {
       const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
 
       const uidOfBooking = "n5Wv3eHgconAED2j4gcVhP";
-      const iCalUID = `${uidOfBooking}@Cal.diy`;
+      const iCalUID = `${uidOfBooking}@Appoint`;
       const subscriberUrl = "http://my-webhook.example.com";
       const bookingStartTime = `${plus1DateString}T05:00:00.000Z`;
 
@@ -195,7 +195,7 @@ describe("Trigger Host No Show:", () => {
       const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
 
       const uidOfBooking = "n5Wv3eHgconAED2j4gcVhP";
-      const iCalUID = `${uidOfBooking}@Cal.diy`;
+      const iCalUID = `${uidOfBooking}@Appoint`;
       const subscriberUrl = "http://my-webhook.example.com";
       const bookingStartTime = `${plus1DateString}T05:00:00.000Z`;
 
@@ -363,12 +363,12 @@ describe("Trigger Host No Show:", () => {
       const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
 
       const uidOfBooking = "j5Wv3eHgconAED2j4gcVhP";
-      const iCalUID = `${uidOfBooking}@Cal.diy`;
+      const iCalUID = `${uidOfBooking}@Appoint`;
       const subscriberUrl = "http://my-webhook.example.com";
       const bookingStartTime = `${plus1DateString}T05:00:00.000Z`;
 
       const newUidOfBooking = "k5Wv3eHgconAED2j4gcVhP";
-      const newiCalUID = `${newUidOfBooking}@Cal.diy`;
+      const newiCalUID = `${newUidOfBooking}@Appoint`;
       const newBookingStartTime = `${plus1DateString}T05:15:00.000Z`;
 
       await createBookingScenario(
@@ -571,7 +571,7 @@ describe("Trigger Host No Show:", () => {
       const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
 
       const uidOfBooking = "n5Wv3eHgconAED2j4gcVhP";
-      const iCalUID = `${uidOfBooking}@Cal.diy`;
+      const iCalUID = `${uidOfBooking}@Appoint`;
       const subscriberUrl = "http://my-webhook.example.com";
       const bookingStartTime = `${plus1DateString}T05:00:00.000Z`;
 
@@ -726,7 +726,7 @@ describe("Trigger Host No Show:", () => {
       const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
 
       const uidOfBooking = "n5Wv3eHgconAED2j4gcVhP";
-      const iCalUID = `${uidOfBooking}@Cal.diy`;
+      const iCalUID = `${uidOfBooking}@Appoint`;
       const subscriberUrl = "http://my-webhook.example.com";
       const bookingStartTime = `${plus1DateString}T05:00:00.000Z`;
 
@@ -862,6 +862,89 @@ describe("Trigger Host No Show:", () => {
         })
       ).toThrow();
 
+    },
+    timeout
+  );
+
+  test(
+    `Should deliver to the webhook's current URL when it was edited after the task was scheduled`,
+    async () => {
+      const organizer = getOrganizer({
+        name: "Organizer",
+        email: "organizer@example.com",
+        id: 101,
+        schedules: [TestData.schedules.IstWorkHours],
+        credentials: [getGoogleCalendarCredential()],
+        selectedCalendars: [TestData.selectedCalendars.google],
+      });
+      const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
+      const formerUrl = "http://former-receiver.example.com";
+      const currentUrl = "http://current-receiver.example.com";
+      const webhookInDb = {
+        id: "22",
+        userId: organizer.id,
+        eventTriggers: [WebhookTriggerEvents.AFTER_HOSTS_CAL_VIDEO_NO_SHOW],
+        subscriberUrl: currentUrl,
+        active: true,
+        eventTypeId: 1,
+        appId: null,
+        time: 5,
+        timeUnit: TimeUnit.MINUTE,
+      };
+
+      await createBookingScenario(
+        getScenarioData({
+          webhooks: [webhookInDb],
+          eventTypes: [{ id: 1, slotInterval: 15, length: 15, users: [{ id: 101 }] }],
+          bookings: [
+            {
+              id: 222,
+              uid: "n5Wv3eHgconAED2j4gcVhP",
+              eventTypeId: 1,
+              status: BookingStatus.ACCEPTED,
+              startTime: `${plus1DateString}T05:00:00.000Z`,
+              endTime: `${plus1DateString}T05:15:00.000Z`,
+              user: { id: organizer.id },
+              references: [
+                {
+                  type: appStoreMetadata.dailyvideo.type,
+                  uid: "MOCK_ID",
+                  meetingId: "MOCK_ID",
+                  meetingPassword: "MOCK_PASS",
+                  meetingUrl: "http://mock-dailyvideo.example.com",
+                  credentialId: null,
+                },
+              ],
+            },
+          ],
+          organizer,
+          apps: [TestData.apps["google-calendar"], TestData.apps["daily-video"]],
+        })
+      );
+      vi.mocked(getMeetingSessionsFromRoomName).mockResolvedValue(EMPTY_MEETING_SESSIONS);
+
+      // What the task stored when the booking was made: the former URL
+      const payload = JSON.stringify({
+        triggerEvent: WebhookTriggerEvents.AFTER_HOSTS_CAL_VIDEO_NO_SHOW,
+        bookingId: 222,
+        webhook: {
+          id: "22",
+          eventTriggers: [WebhookTriggerEvents.AFTER_HOSTS_CAL_VIDEO_NO_SHOW],
+          subscriberUrl: formerUrl,
+          appId: null,
+          time: 5,
+          timeUnit: TimeUnit.MINUTE,
+          payloadTemplate: null,
+          secret: "former-secret",
+          version: WebhookVersion.V_2021_10_20,
+        },
+      } satisfies TSendNoShowWebhookPayloadSchema);
+
+      await triggerHostNoShow(payload);
+
+      const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+      expect(urls).toContain(currentUrl);
+      expect(urls).not.toContain(formerUrl);
     },
     timeout
   );

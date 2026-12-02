@@ -1,6 +1,13 @@
 import process from "node:process";
 import { getServerSession } from "@calcom/features/auth/lib/getServerSession";
 import { getRegularBookingService } from "@calcom/features/bookings/di/RegularBookingService.container";
+import {
+  addBookingProof,
+  BOOKING_PROOF_COOKIE,
+  BOOKING_PROOF_MAX_AGE_SECONDS,
+  readProvenBookingUids,
+} from "@calcom/features/bookings/lib/handleNewBooking/bookingProof";
+import { stripInternalBookingFields } from "@calcom/features/bookings/lib/handleNewBooking/stripInternalBookingFields";
 import { BotDetectionService } from "@calcom/features/bot-detection";
 import { EventTypeRepository } from "@calcom/features/eventtypes/repositories/eventTypeRepository";
 import { FeaturesRepository } from "@calcom/features/flags/features.repository";
@@ -12,9 +19,14 @@ import { piiHasher } from "@calcom/lib/server/PiiHasher";
 import type { TraceContext } from "@calcom/lib/tracing";
 import { prisma } from "@calcom/prisma";
 import { CreationSource } from "@calcom/prisma/enums";
-import type { NextApiRequest } from "next";
+import { WEBAPP_URL } from "@calcom/lib/constants";
+import { stringifySetCookie } from "cookie";
+import type { NextApiRequest, NextApiResponse } from "next";
 
-async function handler(req: NextApiRequest & { userId?: number; traceContext: TraceContext }) {
+async function handler(
+  req: NextApiRequest & { userId?: number; traceContext: TraceContext },
+  res: NextApiResponse
+) {
   const userIp = getIP(req);
 
   if (process.env.NEXT_PUBLIC_CLOUDFLARE_USE_TURNSTILE_IN_BOOKER === "1") {
@@ -42,7 +54,7 @@ async function handler(req: NextApiRequest & { userId?: number; traceContext: Tr
   const session = await getServerSession({ req });
   /* To mimic API behavior and comply with types */
   req.body = {
-    ...req.body,
+    ...stripInternalBookingFields(req.body),
     creationSource: CreationSource.WEBAPP,
   };
 
@@ -54,8 +66,29 @@ async function handler(req: NextApiRequest & { userId?: number; traceContext: Tr
       hostname: req.headers.host || "",
       forcedSlug: req.headers["x-cal-force-slug"] as string | undefined,
       traceContext: req.traceContext,
+      provenBookingUids: readProvenBookingUids(req.cookies[BOOKING_PROOF_COOKIE]),
     },
   });
+
+  // Remember in this browser that it created the booking, so that the same request sent again is answered
+  // with the booking instead of a refusal. Same cookie attributes as the slot reservation cookie: the
+  // booking page may run in an iframe on another site.
+  const proof = booking.uid ? addBookingProof(req.cookies[BOOKING_PROOF_COOKIE], booking.uid) : null;
+  if (proof) {
+    const useSecureCookies = WEBAPP_URL.startsWith("https://");
+    res.appendHeader(
+      "Set-Cookie",
+      stringifySetCookie({
+        name: BOOKING_PROOF_COOKIE,
+        value: proof,
+        path: "/",
+        httpOnly: true,
+        maxAge: BOOKING_PROOF_MAX_AGE_SECONDS,
+        sameSite: useSecureCookies ? "none" : "lax",
+        secure: useSecureCookies,
+      })
+    );
+  }
 
   return booking;
 }

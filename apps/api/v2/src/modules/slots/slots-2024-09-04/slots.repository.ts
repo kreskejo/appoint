@@ -2,7 +2,7 @@ import { PrismaReadService } from "@/modules/prisma/prisma-read.service";
 import { PrismaWriteService } from "@/modules/prisma/prisma-write.service";
 import { Injectable } from "@nestjs/common";
 import { DateTime } from "luxon";
-import { v4 as uuid } from "uuid";
+import { randomUUID as uuid } from "node:crypto";
 
 @Injectable()
 export class SlotsRepository_2024_09_04 {
@@ -32,10 +32,48 @@ export class SlotsRepository_2024_09_04 {
     });
   }
 
-  async getOverlappingSlotReservation(eventTypeId: number, startDate: string, endDate: string) {
+  /** Ids of the users (hosts) who have an active booking of this event type that overlaps the slot. */
+  async findActiveOverlappingBookingHostIds(eventTypeId: number, slotStartTime: Date, slotEndTime: Date) {
+    const bookings = await this.dbRead.prisma.booking.findMany({
+      where: {
+        eventTypeId,
+        startTime: { lt: slotEndTime },
+        endTime: { gt: slotStartTime },
+        status: { in: ["ACCEPTED", "PENDING", "AWAITING_HOST"] },
+      },
+      select: { userId: true },
+    });
+    return bookings.map((booking) => booking.userId).filter((id): id is number => typeof id === "number");
+  }
+
+  /** Number of reservations of this event type that are still held and overlap the slot. */
+  async countOverlappingSlotReservations(
+    eventTypeId: number,
+    startDate: string,
+    endDate: string,
+    excludeUid?: string
+  ) {
+    return this.dbRead.prisma.selectedSlots.count({
+      where: {
+        eventTypeId,
+        slotUtcStartDate: { lt: endDate },
+        slotUtcEndDate: { gt: startDate },
+        releaseAt: { gt: DateTime.utc().toJSDate() },
+        ...(excludeUid ? { uid: { not: excludeUid } } : {}),
+      },
+    });
+  }
+
+  async getOverlappingSlotReservation(
+    eventTypeId: number,
+    startDate: string,
+    endDate: string,
+    excludeUid?: string
+  ) {
     return this.dbRead.prisma.selectedSlots.findFirst({
       where: {
         eventTypeId,
+        ...(excludeUid ? { uid: { not: excludeUid } } : {}),
         AND: [
           {
             OR: [

@@ -2,7 +2,6 @@
 
 # .env file
 .env
-!packages/prisma/.env
 
 # dependencies
 node_modules
@@ -12,6 +11,7 @@ node_modules
 # testing
 coverage
 /test-results/
+/blob-report/
 **/playwright/videos
 **/playwright/screenshots
 **/playwright/artifacts
@@ -117,3 +117,7 @@ agents/devin-knowledge.json
 
 # pagefind
 _pagefind/
+apps/api/v2/test-results/
+
+# Notes for Claude Code, kept on the developer's machine only
+/CLAUDE.md

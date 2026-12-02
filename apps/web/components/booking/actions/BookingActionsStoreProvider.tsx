@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useRef, type ReactNode } from "react";
-import { useStore } from "zustand";
+import { useStoreWithEqualityFn as useStore } from "zustand/traditional";
 import type { StoreApi } from "zustand";
 
 import { createBookingActionsStore, type BookingActionsStore } from "./store";
@@ -13,7 +13,7 @@ export interface BookingActionsStoreProviderProps {
 }
 
 export const BookingActionsStoreProvider = ({ children }: BookingActionsStoreProviderProps) => {
-  const storeRef = useRef<StoreApi<BookingActionsStore>>();
+  const storeRef = useRef<StoreApi<BookingActionsStore> | undefined>(undefined);
   if (!storeRef.current) {
     storeRef.current = createBookingActionsStore();
   }

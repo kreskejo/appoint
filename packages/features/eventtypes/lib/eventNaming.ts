@@ -36,6 +36,11 @@ export type EventNameObjectType = {
   t: TFunction;
 };
 
+/** Longest custom event name template that is expanded; longer templates are cut. */
+export const MAX_EVENT_NAME_TEMPLATE_LENGTH = 1000;
+/** Longest booking title an expanded template may produce. */
+export const MAX_EVENT_NAME_LENGTH = 1000;
+
 export function getEventName(eventNameObj: EventNameObjectType, forAttendeeView = false) {
   const attendeeName = parseName(eventNameObj.attendeeName);
 
@@ -49,7 +54,9 @@ export function getEventName(eventNameObj: EventNameObjectType, forAttendeeView 
       },
     });
 
-  let eventName = eventNameObj.eventName;
+  // The template is stored by the event type owner and expanded on every booking, with values the booker
+  // supplies. Bound both ends so that neither a huge template nor the expansion can stall a booking.
+  let eventName = eventNameObj.eventName.slice(0, MAX_EVENT_NAME_TEMPLATE_LENGTH);
   let locationString = eventNameObj.location || "";
 
   if (eventNameObj.eventName.includes("{Location}") || eventNameObj.eventName.includes("{LOCATION}")) {
@@ -86,12 +93,10 @@ export function getEventName(eventNameObj: EventNameObjectType, forAttendeeView 
     dynamicEventName = dynamicEventName.replaceAll("{Scheduler last name}", literal(name.lastName.toString()));
   }
 
-  const customInputvariables = dynamicEventName.match(/\{(.+?)}/g)?.map((variable) => {
-    return variable.replace("{", "").replace("}", "");
-  });
-
-  customInputvariables?.forEach((variable) => {
-    if (!eventNameObj.bookingFields) return;
+  // One pass over the name. (It used to be one full `replace` per variable, found with a lazy pattern that
+  // ran to the end of the string for every unclosed "{" - quadratic in the template length.)
+  dynamicEventName = dynamicEventName.replace(/\{([^{}]+)\}/g, (placeholder, variable: string) => {
+    if (!eventNameObj.bookingFields) return placeholder;
 
     const bookingFieldValue = eventNameObj.bookingFields[variable as keyof typeof eventNameObj.bookingFields];
 
@@ -113,13 +118,12 @@ export function getEventName(eventNameObj: EventNameObjectType, forAttendeeView 
         fieldValue = bookingFieldValue.toString();
       }
 
-      dynamicEventName = dynamicEventName.replace(`{${variable}}`, literal(fieldValue || ""));
-    } else {
-      dynamicEventName = dynamicEventName.replace(`{${variable}}`, "");
+      return fieldValue || "";
     }
+    return "";
   });
 
-  return dynamicEventName;
+  return dynamicEventName.slice(0, MAX_EVENT_NAME_LENGTH);
 }
 
 export function updateHostInEventName(eventName: string, oldHost: string, newHost: string) {
@@ -166,10 +170,10 @@ export function updateHostInEventName(eventName: string, oldHost: string, newHos
   for (const { pattern, replacement } of formats) {
     // Escape special regex characters in the pattern
     const escapedPattern = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const regex = new RegExp(`\\b${escapedPattern}\\b`, "gi");
+    const regex = new RegExp(`(?<![\\p{L}\\p{N}_])${escapedPattern}(?![\\p{L}\\p{N}_])`, "giu");
 
     if (regex.test(updatedEventName)) {
-      updatedEventName = updatedEventName.replace(regex, replacement);
+      updatedEventName = updatedEventName.replace(regex, literal(replacement));
       return updatedEventName;
     }
   }
@@ -201,7 +205,7 @@ export const validateCustomEventName = (value: string, bookingFields?: Prisma.Js
     "{ATTENDEE}",
     "{USER}",
   ]);
-  const matches = value.match(/\{([^}]+)\}/g);
+  const matches = value.match(/\{([^{}]+)\}/g);
   if (matches?.length) {
     for (const item of matches) {
       if (!validVariables.includes(item)) {

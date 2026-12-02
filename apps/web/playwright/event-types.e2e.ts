@@ -239,11 +239,11 @@ test.describe("Event Types tests", () => {
         await expect(page.locator("text=+19199999999")).toBeVisible();
       });
 
-      test("Can add Cal video location and book with it", async ({ page }) => {
+      test("Can add Appoint Video location and book with it", async ({ page }) => {
         await gotoFirstEventType(page);
 
         await page.getByTestId("location-select").click();
-        await page.locator(`text="Cal Video (Default)"`).click();
+        await page.locator(`text="Appoint Video (Default)"`).click();
 
         await saveEventType(page);
         await gotoBookingPage(page);
@@ -252,7 +252,7 @@ test.describe("Event Types tests", () => {
         await bookTimeSlot(page);
 
         await expect(page.locator("[data-testid=success-page]")).toBeVisible();
-        await expect(page.locator("[data-testid=where] ")).toContainText("Cal Video");
+        await expect(page.locator("[data-testid=where] ")).toContainText("Appoint Video");
       });
 
       test("Can add Link Meeting as location and book with it", async ({ page }) => {
@@ -277,21 +277,21 @@ test.describe("Event Types tests", () => {
         expect(await linkElement.getAttribute("href")).toBe(testUrl);
       });
 
-      // TODO: This test is extremely flaky and has been failing a lot, blocking many PRs. Fix this.
-      test.skip("Can remove location from multiple locations that are saved", async ({ page }) => {
+      test("Can remove location from multiple locations that are saved", async ({ page }) => {
         await gotoFirstEventType(page);
 
         // Add Attendee Phone Number location
         await selectAttendeePhoneNumber(page);
 
-        // Add Cal Video location
-        await addAnotherLocation(page, "Cal Video (Default)");
+        // Add Appoint Video location
+        await addAnotherLocation(page, "Appoint Video (Default)");
 
         await saveEventType(page);
 
         // Remove Attendee Phone Number Location
         const removeButtomId = "delete-locations.0.type";
-        await page.getByTestId(removeButtomId).click();
+        // The locations are in the page twice, once hidden; take the remove button that can be clicked.
+        await page.locator(`[data-testid="${removeButtomId}"]:visible`).first().click();
 
         await saveEventType(page);
 
@@ -301,7 +301,7 @@ test.describe("Event Types tests", () => {
         await bookTimeSlot(page);
 
         await expect(page.locator("[data-testid=success-page]")).toBeVisible();
-        await expect(page.locator("[data-testid=where]")).toHaveText(/Cal Video/);
+        await expect(page.locator("[data-testid=where]")).toHaveText(/Appoint Video/);
       });
 
       test("can add single organizer address location without display location public option", async ({
@@ -640,7 +640,8 @@ async function addAnotherLocation(page: Page, locationOptionText: string) {
   await page.locator("[data-testid=add-location]").click();
   // When adding another location, the dropdown opens automatically. So, we don't need to open it here.
   //
-  await page.locator(`text="${locationOptionText}"`).click();
+  // The option is also in the list of the first location, which stays in the page; the open one is last.
+  await page.locator(`text="${locationOptionText}"`).last().click();
 }
 
 const fillLocation = async (page: Page, inputText: string, index: number, selectDisplayLocation = true) => {

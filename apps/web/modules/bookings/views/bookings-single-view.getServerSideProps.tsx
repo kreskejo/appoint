@@ -241,6 +241,11 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
 
   const isPlatformBooking = eventType.users[0]?.isPlatformManaged || eventType.team?.createdByOAuthClientId;
 
+  // "Hide organizer's email" has to hold for the data sent to the browser, not only for what the page renders.
+  if (eventType.hideOrganizerEmail && !canViewHiddenData) {
+    redactOrganizerEmails({ profile, eventType, bookingInfo });
+  }
+
   return {
     props: {
       orgSlug: currentOrgDomain,
@@ -269,4 +274,27 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
       internalNotePresets: internalNotes,
     },
   };
+}
+
+type WithEmail = { email?: string | null } | null | undefined;
+
+/** Blanks every organizer/host address in the page props (the values are typed as strings, hence ""). */
+export function redactOrganizerEmails({
+  profile,
+  eventType,
+  bookingInfo,
+}: {
+  profile: { email: string | null };
+  eventType: { users?: WithEmail[]; owner?: WithEmail; hosts?: { user: WithEmail }[] };
+  bookingInfo: { user?: WithEmail; userPrimaryEmail?: string | null };
+}) {
+  const blank = (user: WithEmail) => {
+    if (user && typeof user.email === "string") user.email = "";
+  };
+  profile.email = null;
+  for (const user of eventType.users ?? []) blank(user);
+  blank(eventType.owner);
+  for (const host of eventType.hosts ?? []) blank(host.user);
+  blank(bookingInfo.user);
+  if (bookingInfo.userPrimaryEmail) bookingInfo.userPrimaryEmail = null;
 }

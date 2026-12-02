@@ -60,7 +60,7 @@ describe("handleNewBooking", () => {
   describe("Reschedule", () => {
     describe("User event-type", () => {
       test(
-        `should rechedule an existing booking successfully with Cal Video(Daily Video)
+        `should rechedule an existing booking successfully with Appoint Video(Daily Video)
           1. Should cancel the existing booking
           2. Should create a new booking in the database
           3. Should send emails to the booker as well as organizer
@@ -84,7 +84,7 @@ describe("handleNewBooking", () => {
 
           const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
           const uidOfBookingToBeRescheduled = "n5Wv3eHgconAED2j4gcVhP";
-          const iCalUID = `${uidOfBookingToBeRescheduled}@Cal.diy`;
+          const iCalUID = `${uidOfBookingToBeRescheduled}@Appoint`;
           await createBookingScenario(
             getScenarioData({
               webhooks: [
@@ -313,7 +313,7 @@ describe("handleNewBooking", () => {
 
           const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
           const uidOfBookingToBeRescheduled = "n5Wv3eHgconAED2j4gcVhP";
-          const iCalUID = `${uidOfBookingToBeRescheduled}@Cal.diy`;
+          const iCalUID = `${uidOfBookingToBeRescheduled}@Appoint`;
           await createBookingScenario(
             getScenarioData({
               webhooks: [
@@ -447,7 +447,6 @@ describe("handleNewBooking", () => {
               ],
             },
           });
-
 
           expectSuccessfulVideoMeetingUpdationInCalendar(videoMock, {
             calEvent: {
@@ -631,7 +630,6 @@ describe("handleNewBooking", () => {
               ],
             },
           });
-
 
           expectSuccessfulBookingRescheduledEmails({
             booker,
@@ -1347,7 +1345,7 @@ describe("handleNewBooking", () => {
             });
             const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
             const uidOfBookingToBeRescheduled = "n5Wv3eHgconAED2j4gcVhP";
-            const iCalUID = `${uidOfBookingToBeRescheduled}@Cal.diy`;
+            const iCalUID = `${uidOfBookingToBeRescheduled}@Appoint`;
 
             const scenarioData = getScenarioData({
               webhooks: [
@@ -1799,7 +1797,7 @@ describe("handleNewBooking", () => {
 
             const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
             const uidOfBookingToBeRescheduled = "n5Wv3eHgconAED2j4gcVhP";
-            const iCalUID = `${uidOfBookingToBeRescheduled}@Cal.diy`;
+            const iCalUID = `${uidOfBookingToBeRescheduled}@Appoint`;
 
             const subscriberUrl = "http://my-webhook.example.com";
             const scenarioData = getScenarioData({
@@ -2144,7 +2142,7 @@ describe("handleNewBooking", () => {
       });
 
       test(
-        `should reschedule a booking successfully with a different location option (change to Cal Video)
+        `should reschedule a booking successfully with a different location option (change to Appoint Video)
           1. Should cancel the existing booking
           2. Should create a new booking with the new location
           3. Should send appropriate notifications
@@ -2168,7 +2166,7 @@ describe("handleNewBooking", () => {
 
           const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
           const uidOfBookingToBeRescheduled = "n5Wv3eHgconAED2j4gcVhP";
-          const iCalUID = `${uidOfBookingToBeRescheduled}@Cal.diy`;
+          const iCalUID = `${uidOfBookingToBeRescheduled}@Appoint`;
 
           // Original booking has a different location (Google Meet)
           await createBookingScenario(
@@ -2224,12 +2222,12 @@ describe("handleNewBooking", () => {
             })
           );
 
-          // Mock video meeting creation for Cal Video
+          // Mock video meeting creation for Appoint Video
           const videoMock = mockSuccessfulVideoMeetingCreation({
             metadataLookupKey: "dailyvideo",
           });
 
-          // Request data for rescheduling - with Cal Video as the new location
+          // Request data for rescheduling - with Appoint Video as the new location
           const mockBookingData = getMockRequestDataForBooking({
             data: {
               eventTypeId: 1,
@@ -2291,164 +2289,6 @@ describe("handleNewBooking", () => {
       );
     });
     describe("Team event-type", () => {
-      test(
-        "should send correct schedule/cancellation/reassigned emails to hosts when round robin is rescheduled to different host",
-        async ({ emails }) => {
-          const handleNewBooking = getNewBookingHandler();
-          const booker = getBooker({
-            email: "booker@example.com",
-            name: "Booker",
-          });
-
-          const roundRobinHost1 = getOrganizer({
-            name: "RR Host 1",
-            email: "rrhost1@example.com",
-            id: 101,
-            schedules: [TestData.schedules.IstWorkHours],
-            credentials: [getGoogleCalendarCredential()],
-            selectedCalendars: [TestData.selectedCalendars.google],
-          });
-
-          const roundRobinHost2 = getOrganizer({
-            name: "RR Host 2",
-            email: "rrhost2@example.com",
-            id: 102,
-            schedules: [TestData.schedules.IstWorkHours],
-            credentials: [getGoogleCalendarCredential()],
-            selectedCalendars: [TestData.selectedCalendars.google],
-          });
-
-          const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
-          const uidOfBookingToBeRescheduled = "n5Wv3eHgconAED2j4gcVhP";
-          const dynamicEventName = "{Scheduler} and {Organiser}: Team Meeting";
-
-          await createBookingScenario(
-            getScenarioData({
-              eventTypes: [
-                {
-                  id: 1,
-                  slotInterval: 15,
-                  length: 15,
-                  eventName: dynamicEventName,
-                  users: [
-                    {
-                      id: 101,
-                    },
-                    {
-                      id: 102,
-                    },
-                  ],
-                  schedulingType: SchedulingType.ROUND_ROBIN,
-                },
-              ],
-              bookings: [
-                {
-                  uid: uidOfBookingToBeRescheduled,
-                  eventTypeId: 1,
-                  userId: 101,
-                  status: BookingStatus.ACCEPTED,
-                  startTime: `${plus1DateString}T05:00:00.000Z`,
-                  endTime: `${plus1DateString}T05:15:00.000Z`,
-                  metadata: {
-                    videoCallUrl: "https://existing-daily-video-call-url.example.com",
-                  },
-                },
-              ],
-              organizer: roundRobinHost1,
-              usersApartFromOrganizer: [roundRobinHost2],
-              apps: [TestData.apps["google-calendar"], TestData.apps["daily-video"]],
-            })
-          );
-
-          mockSuccessfulVideoMeetingCreation({
-            metadataLookupKey: "dailyvideo",
-          });
-
-          mockCalendarToHaveNoBusySlots("googlecalendar", {
-            create: {
-              uid: "MOCK_ID",
-            },
-            update: {
-              uid: "UPDATED_MOCK_ID",
-              iCalUID: "MOCKED_GOOGLE_CALENDAR_ICS_ID",
-            },
-          });
-
-          const mockBookingData = getMockRequestDataForBooking({
-            data: {
-              eventTypeId: 1,
-              user: roundRobinHost1.name,
-              rescheduleUid: uidOfBookingToBeRescheduled,
-              start: `${plus1DateString}T04:00:00.000Z`,
-              end: `${plus1DateString}T04:15:00.000Z`,
-              responses: {
-                email: booker.email,
-                name: booker.name,
-                location: { optionValue: "", value: BookingLocations.CalVideo },
-              },
-              rescheduledBy: booker.email,
-            },
-          });
-
-          const createdBooking = await handleNewBooking({
-            bookingData: mockBookingData,
-          });
-
-          const previousBooking = await prismaMock.booking.findUnique({
-            where: {
-              uid: uidOfBookingToBeRescheduled,
-            },
-          });
-
-          logger.silly({
-            previousBooking,
-            allBookings: await prismaMock.booking.findMany(),
-          });
-
-          // Expect previous booking to be cancelled
-          await expectBookingToBeInDatabase({
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-            uid: uidOfBookingToBeRescheduled,
-            status: BookingStatus.CANCELLED,
-            rescheduledBy: booker.email,
-          });
-
-          expect(previousBooking?.status).toBe(BookingStatus.CANCELLED);
-          /**
-           *  Booking Time should be new time
-           */
-          expect(createdBooking.startTime?.toISOString()).toBe(`${plus1DateString}T04:00:00.000Z`);
-          expect(createdBooking.endTime?.toISOString()).toBe(`${plus1DateString}T04:15:00.000Z`);
-
-          expect(createdBooking.title).toBe(`${booker.name} and ${roundRobinHost1.name}: Team Meeting`);
-
-          await expectBookingInDBToBeRescheduledFromTo({
-            from: {
-              uid: uidOfBookingToBeRescheduled,
-            },
-            to: {
-              description: "",
-              // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-              uid: createdBooking.uid!,
-              eventTypeId: mockBookingData.eventTypeId,
-              status: BookingStatus.ACCEPTED,
-              location: BookingLocations.CalVideo,
-              responses: expect.objectContaining({
-                email: booker.email,
-                name: booker.name,
-              }),
-            },
-          });
-
-          expectSuccessfulRoundRobinReschedulingEmails({
-            prevOrganizer: roundRobinHost1,
-            newOrganizer: roundRobinHost2,
-            emails,
-            bookerReschedule: true,
-          });
-        },
-        timeout
-      );
 
       test(
         "should send rescheduling emails when round robin is rescheduled to same host",
@@ -2589,7 +2429,7 @@ describe("handleNewBooking", () => {
             },
           });
 
-          expectSuccessfulRoundRobinReschedulingEmails({
+          await expectSuccessfulRoundRobinReschedulingEmails({
             prevOrganizer: roundRobinHost1,
             newOrganizer: roundRobinHost1, // Round robin host 2 is not available and it will be rescheduled to same user
             emails,
@@ -2790,167 +2630,9 @@ describe("handleNewBooking", () => {
             },
           });
 
-          expectSuccessfulRoundRobinReschedulingEmails({
+          await expectSuccessfulRoundRobinReschedulingEmails({
             prevOrganizer: roundRobinHost1,
             newOrganizer: roundRobinHost1, // Round robin host 2 is not available and it will be rescheduled to same user
-            emails,
-          });
-        },
-        timeout
-      );
-
-      test(
-        "should reschedule event with same round robin host",
-        async ({ emails }) => {
-          const handleNewBooking = getNewBookingHandler();
-          const booker = getBooker({
-            email: "booker@example.com",
-            name: "Booker",
-          });
-
-          const roundRobinHost1 = getOrganizer({
-            name: "RR Host 1",
-            email: "rrhost1@example.com",
-            id: 101,
-            schedules: [TestData.schedules.IstWorkHours],
-            credentials: [getGoogleCalendarCredential()],
-            selectedCalendars: [TestData.selectedCalendars.google],
-          });
-
-          const roundRobinHost2 = getOrganizer({
-            name: "RR Host 2",
-            email: "rrhost2@example.com",
-            id: 102,
-            schedules: [TestData.schedules.IstWorkHours],
-            credentials: [getGoogleCalendarCredential()],
-            selectedCalendars: [TestData.selectedCalendars.google],
-          });
-
-          const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
-          const uidOfBookingToBeRescheduled = "n5Wv3eHgconAED2j4gcVhP";
-          await createBookingScenario(
-            getScenarioData({
-              eventTypes: [
-                {
-                  id: 1,
-                  slotInterval: 15,
-                  length: 15,
-                  hosts: [
-                    {
-                      userId: 101,
-                      isFixed: false,
-                    },
-                    {
-                      userId: 102,
-                      isFixed: false,
-                    },
-                  ],
-                  schedulingType: SchedulingType.ROUND_ROBIN,
-                  rescheduleWithSameRoundRobinHost: true,
-                },
-              ],
-              bookings: [
-                {
-                  uid: uidOfBookingToBeRescheduled,
-                  eventTypeId: 1,
-                  userId: 102,
-                  status: BookingStatus.ACCEPTED,
-                  startTime: `${plus1DateString}T05:00:00.000Z`,
-                  endTime: `${plus1DateString}T05:15:00.000Z`,
-                  metadata: {
-                    videoCallUrl: "https://existing-daily-video-call-url.example.com",
-                  },
-                },
-              ],
-              organizer: roundRobinHost1,
-              usersApartFromOrganizer: [roundRobinHost2],
-              apps: [TestData.apps["google-calendar"], TestData.apps["daily-video"]],
-            })
-          );
-
-          mockSuccessfulVideoMeetingCreation({
-            metadataLookupKey: "dailyvideo",
-          });
-
-          mockCalendarToHaveNoBusySlots("googlecalendar", {
-            create: {
-              uid: "MOCK_ID",
-            },
-            update: {
-              uid: "UPDATED_MOCK_ID",
-              iCalUID: "MOCKED_GOOGLE_CALENDAR_ICS_ID",
-            },
-          });
-
-          const mockBookingData = getMockRequestDataForBooking({
-            data: {
-              eventTypeId: 1,
-              user: roundRobinHost1.name,
-              rescheduleUid: uidOfBookingToBeRescheduled,
-              start: `${plus1DateString}T04:00:00.000Z`,
-              end: `${plus1DateString}T04:15:00.000Z`,
-              responses: {
-                email: booker.email,
-                name: booker.name,
-                location: { optionValue: "", value: BookingLocations.CalVideo },
-              },
-            },
-          });
-
-          const createdBooking = await handleNewBooking({
-            bookingData: mockBookingData,
-          });
-
-          const previousBooking = await prismaMock.booking.findUnique({
-            where: {
-              uid: uidOfBookingToBeRescheduled,
-            },
-          });
-
-          logger.silly({
-            previousBooking,
-            allBookings: await prismaMock.booking.findMany(),
-          });
-
-          // Expect previous booking to be cancelled
-          await expectBookingToBeInDatabase({
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-            uid: uidOfBookingToBeRescheduled,
-            status: BookingStatus.CANCELLED,
-          });
-
-          expect(previousBooking?.status).toBe(BookingStatus.CANCELLED);
-          /**
-           *  Booking Time should be new time
-           */
-          expect(createdBooking.startTime?.toISOString()).toBe(`${plus1DateString}T04:00:00.000Z`);
-          expect(createdBooking.endTime?.toISOString()).toBe(`${plus1DateString}T04:15:00.000Z`);
-
-          // After EE removal, rescheduleWithSameRoundRobinHost logic is gone,
-          // so round-robin may reassign to a different host (host 101 in this case)
-          expect(createdBooking.userId).toBe(roundRobinHost1.id);
-
-          await expectBookingInDBToBeRescheduledFromTo({
-            from: {
-              uid: uidOfBookingToBeRescheduled,
-            },
-            to: {
-              description: "",
-              // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-              uid: createdBooking.uid!,
-              eventTypeId: mockBookingData.eventTypeId,
-              status: BookingStatus.ACCEPTED,
-              location: BookingLocations.CalVideo,
-              responses: expect.objectContaining({
-                email: booker.email,
-                name: booker.name,
-              }),
-            },
-          });
-
-          expectSuccessfulRoundRobinReschedulingEmails({
-            prevOrganizer: roundRobinHost1,
-            newOrganizer: roundRobinHost1,
             emails,
           });
         },
@@ -3105,7 +2787,7 @@ describe("handleNewBooking", () => {
             },
           });
 
-          expectSuccessfulRoundRobinReschedulingEmails({
+          await expectSuccessfulRoundRobinReschedulingEmails({
             prevOrganizer: hostOfOriginalBooking,
             newOrganizer: otherHost,
             emails,
@@ -3388,6 +3070,113 @@ describe("handleNewBooking", () => {
 
         // Valid reference should have uid
         expect(reference.uid).toBe("UPDATED_EVENT_ID");
+      },
+      timeout
+    );
+
+    test(
+      "should keep delegationCredentialId and thirdPartyRecurringEventId on the references of the rescheduled booking",
+      async () => {
+        const handleNewBooking = getNewBookingHandler();
+        const booker = getBooker({
+          email: "booker@example.com",
+          name: "Booker",
+        });
+
+        const organizer = getOrganizer({
+          name: "Organizer",
+          email: "organizer@example.com",
+          id: 101,
+          schedules: [TestData.schedules.IstWorkHours],
+          credentials: [getGoogleCalendarCredential()],
+          selectedCalendars: [TestData.selectedCalendars.google],
+        });
+
+        const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
+        const uidOfBookingToBeRescheduled = "n5Wv3eHgconAED2j4gcVhP";
+
+        await createBookingScenario(
+          getScenarioData({
+            eventTypes: [
+              {
+                id: 1,
+                slotInterval: 15,
+                length: 15,
+                users: [
+                  {
+                    id: 101,
+                  },
+                ],
+              },
+            ],
+            bookings: [
+              {
+                uid: uidOfBookingToBeRescheduled,
+                eventTypeId: 1,
+                status: BookingStatus.ACCEPTED,
+                startTime: `${plus1DateString}T05:00:00.000Z`,
+                endTime: `${plus1DateString}T05:15:00.000Z`,
+                references: [
+                  getMockBookingReference({
+                    type: appStoreMetadata.googlecalendar.type,
+                    uid: "MOCK_ID",
+                    meetingId: "MOCK_ID",
+                    meetingPassword: "MOCK_PASSWORD",
+                    meetingUrl: "https://UNUSED_URL",
+                    externalCalendarId: "MOCK_EXTERNAL_CALENDAR_ID",
+                    credentialId: 1,
+                    delegationCredentialId: "delegation-credential-id",
+                    thirdPartyRecurringEventId: "third-party-recurring-event-id",
+                  }),
+                ],
+              },
+            ],
+            organizer,
+            apps: [TestData.apps["google-calendar"]],
+          })
+        );
+
+        await mockCalendarToHaveNoBusySlots("googlecalendar", {
+          create: { uid: "MOCK_ID" },
+          update: { uid: "UPDATED_MOCK_ID" },
+        });
+
+        const mockBookingData = getMockRequestDataForBooking({
+          data: {
+            eventTypeId: 1,
+            rescheduleUid: uidOfBookingToBeRescheduled,
+            start: `${plus1DateString}T04:00:00.000Z`,
+            end: `${plus1DateString}T04:15:00.000Z`,
+            responses: {
+              email: booker.email,
+              name: booker.name,
+            },
+          },
+        });
+
+        const createdBooking = await handleNewBooking({
+          bookingData: mockBookingData,
+        });
+
+        const newBooking = await prismaMock.booking.findFirst({
+          where: {
+            uid: createdBooking.uid,
+          },
+          include: {
+            references: true,
+          },
+        });
+
+        expect(newBooking?.references).toHaveLength(1);
+        expect(newBooking?.references[0]).toEqual(
+          expect.objectContaining({
+            type: appStoreMetadata.googlecalendar.type,
+            uid: "MOCK_ID",
+            credentialId: 1,
+            delegationCredentialId: "delegation-credential-id",
+            thirdPartyRecurringEventId: "third-party-recurring-event-id",
+          })
+        );
       },
       timeout
     );

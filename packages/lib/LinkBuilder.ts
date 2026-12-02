@@ -11,10 +11,6 @@ export interface PlatformLinkParams {
   isRecurring?: boolean;
 }
 
-export interface CancelLinkParams extends PlatformLinkParams {
-  cancelledBy?: string | null;
-}
-
 export interface RescheduleLinkParams extends PlatformLinkParams {
   rescheduledBy?: string | null;
   allowRescheduleForCancelledBooking?: boolean;
@@ -150,44 +146,6 @@ export function buildStandardRescheduleLink({
   }
 
   return url.toString();
-}
-
-/**
- * Builds a cancel link, using platform URL if available, otherwise standard URL.
- */
-export function buildCancelLink(params: CancelLinkParams): string {
-  const {
-    platformClientId,
-    platformCancelUrl,
-    uid,
-    bookerUrl,
-    slug,
-    username,
-    teamId,
-    seatReferenceUid,
-    isRecurring,
-    cancelledBy,
-  } = params;
-
-  if (platformClientId && platformCancelUrl) {
-    return buildPlatformCancelLink({
-      platformCancelUrl,
-      uid,
-      slug,
-      username,
-      isRecurring,
-      seatReferenceUid,
-      teamId,
-    });
-  }
-
-  return buildStandardCancelLink({
-    bookerUrl,
-    uid,
-    cancelledBy,
-    seatReferenceUid,
-    isRecurring,
-  });
 }
 
 /**

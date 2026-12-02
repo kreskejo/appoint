@@ -146,6 +146,23 @@ describe("handlePayment", () => {
     expect(result?.amount).toBe(2000); // Base 1000 cents + (2 * $5 * 100 cents)
   });
 
+  it.each(["-49.99", "-1", "abc", "-Infinity"])(
+    "never lowers the amount for the quantity %s of a priced number field (AS-02)",
+    async (quantity) => {
+      const result = await handlePayment({
+        evt: { ...mockEvent, responses: { quantity: { value: quantity } } },
+        selectedEventType: mockEventType,
+        paymentAppCredentials: mockPaymentCredentials,
+        booking: mockBooking,
+        bookerName: "John Doe",
+        bookerEmail: "john@example.com",
+        bookingFields: [{ name: "quantity", type: "number" as const, price: 5, required: false }],
+      });
+
+      expect(result?.amount).toBe(1000);
+    }
+  );
+
   it("should calculate total amount with boolean field addon", async () => {
     const mockEventWithResponse = {
       ...mockEvent,

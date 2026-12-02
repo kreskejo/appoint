@@ -28,14 +28,6 @@ export interface GenericImageProps {
   description: string;
 }
 
-export interface ScreenshotImageProps {
-  image: string;
-  /**
-   * Fallback image to use if the image prop fails to load.
-   */
-  fallbackImage: string;
-}
-
 interface WrapperProps {
   children: React.ReactNode;
   variant?: "light" | "dark";
@@ -49,25 +41,67 @@ const joinMultipleNames = (names: string[] = []) => {
 
 const makeAbsoluteUrl = (url: string) => (/^https?:\/\//.test(url) ? url : `${CAL_URL}${url}`);
 
+// The renderer fetches every image URL from the server. The URLs arrive in the query string of a
+// public route, so only images of this instance and of the placeholder avatar service are rendered.
+const OG_IMAGE_EXTERNAL_HOSTS: readonly string[] = ["eu.ui-avatars.com"];
+
+const getOwnOrigins = (): string[] =>
+  [WEBAPP_URL, CAL_URL].flatMap((base) => {
+    try {
+      return [new URL(base).origin];
+    } catch {
+      return [];
+    }
+  });
+
+/** Returns the URL when the server may fetch it for an OG image, otherwise null. */
+export const getAllowedOgImageUrl = (value: string | null | undefined): string | null => {
+  if (!value) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.username || url.password) return null;
+  if (getOwnOrigins().includes(url.origin)) return url.href;
+  if (url.protocol === "https:" && url.port === "" && OG_IMAGE_EXTERNAL_HOSTS.includes(url.hostname)) return url.href;
+  return null;
+};
+
+/** App logos are paths of this instance ("/app-store/zoomvideo/icon.svg"). Anything else gives null. */
+export const getAppLogoOgImageUrl = (logoUrl: string | null | undefined): string | null => {
+  if (!logoUrl || !logoUrl.startsWith("/") || logoUrl.startsWith("//") || logoUrl.includes("\\")) return null;
+  try {
+    const base = new URL(WEBAPP_URL);
+    const url = new URL(logoUrl, base);
+    return url.origin === base.origin ? url.href : null;
+  } catch {
+    return null;
+  }
+};
+
+// Satori only renders <img> elements with numeric width/height props (it rejects bare numeric
+// strings like "350" and drops the element), so these dimension values must be numbers.
 const OG_ASSETS = {
   meeting: {
     id: "meeting-og-image-v1", // Bump version when changing Meeting component structure/styling
     logo: LOGO,
-    logoWidth: "350",
-    avatarSize: "160",
+    logoWidth: 350,
+    avatarSize: 160,
     variant: "dark" as const,
   },
   app: {
     id: "app-og-image-v1", // Bump version when changing App component structure/styling
     logo: LOGO,
-    logoWidth: "150",
-    iconSize: "172",
+    logoWidth: 150,
+    iconSize: 172,
     variant: "light" as const,
   },
   generic: {
     id: "generic-og-image-v1", // Bump version when changing Generic component structure/styling
     logo: LOGO_DARK,
-    logoWidth: "350",
+    logoWidth: 350,
     variant: "light" as const,
   },
 };
@@ -166,8 +200,8 @@ const Wrapper = ({ children, variant = "light", rotateBackground }: WrapperProps
       style={rotateBackground ? { transform: "rotate(180deg)" } : undefined}
       src={`${WEBAPP_URL}/social-bg-${variant}-lines.jpg`}
       alt="background"
-      width="1200"
-      height="600"
+      width={1200}
+      height={600}
     />
     <div tw="flex flex-col w-full h-full px-[80px] py-[70px] items-start justify-center">{children}</div>
   </div>
@@ -192,7 +226,7 @@ export const Meeting = ({ title, users = [], profile }: MeetingImageProps) => {
   // Construct list of avatar urls, removes duplicates and empty profile images
   const avatars = attendees
     .map((user) => {
-      if ("image" in user && user?.image) return user.image;
+      if ("image" in user && user?.image) return getAllowedOgImageUrl(user.image);
       return null;
     })
     .filter(Boolean) as string[];
@@ -259,6 +293,8 @@ const VisualBlur = ({ logoUrl }: { logoUrl: string }) => {
   // Making a blur of a dark logo is very ugly. We use the filename to indicate,
   // when we don't want to render these blurry blob backgrounds.
   if (logoUrl.indexOf("dark") > -1) return null;
+  const logoSrc = getAppLogoOgImageUrl(logoUrl);
+  if (!logoSrc) return null;
 
   return (
     <div tw="flex relative">
@@ -268,7 +304,7 @@ const VisualBlur = ({ logoUrl }: { logoUrl: string }) => {
         style={{
           filter: "blur(98px)",
           backgroundColor: "rgba(255, 255, 255, 0.7)",
-          backgroundImage: `url(${WEBAPP_URL}${logoUrl})`,
+          backgroundImage: `url(${logoSrc})`,
           backgroundSize: "400px 400px",
         }}
       />
@@ -279,7 +315,7 @@ const VisualBlur = ({ logoUrl }: { logoUrl: string }) => {
         style={{
           filter: "blur(150px)",
           backgroundColor: "rgba(255, 255, 255, 0.7)",
-          backgroundImage: `url(${WEBAPP_URL}${logoUrl})`,
+          backgroundImage: `url(${logoSrc})`,
           backgroundSize: "630px 630px",
         }}
       />
@@ -294,6 +330,7 @@ const VisualBlur = ({ logoUrl }: { logoUrl: string }) => {
  */
 export const App = ({ name, description, logoUrl }: AppImageProps) => {
   const config = OG_ASSETS.app;
+  const logoSrc = getAppLogoOgImageUrl(logoUrl);
 
   return (
     <Wrapper variant={config.variant}>
@@ -308,12 +345,7 @@ export const App = ({ name, description, logoUrl }: AppImageProps) => {
 
       <div tw="flex items-center w-full">
         <div tw="flex">
-          <img
-            src={`${WEBAPP_URL}${logoUrl}`}
-            alt="App icon"
-            width={config.iconSize}
-            height={config.iconSize}
-          />
+          {logoSrc && <img src={logoSrc} alt="App icon" width={config.iconSize} height={config.iconSize} />}
         </div>
       </div>
       <div style={{ color: "#111827" }} tw="flex mt-auto w-full flex-col">

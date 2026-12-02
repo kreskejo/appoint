@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { useTroubleshooterStore } from "@calcom/features/troubleshooter/store";
 import { EventScheduleItemComponent } from "@calcom/features/troubleshooter/components/EventScheduleItemComponent";
 import { useScheduleByEventSlug } from "../../hooks/useScheduleByEventSlug";

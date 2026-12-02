@@ -6,8 +6,8 @@ export type TAddSecondaryEmailInputSchema = {
   redirectTo?: string;
 };
 
-export const ZAddSecondaryEmailInputSchema: z.ZodType<TAddSecondaryEmailInputSchema> = z.object({
-  email: z.string(),
+export const ZAddSecondaryEmailInputSchema: z.ZodType<TAddSecondaryEmailInputSchema, TAddSecondaryEmailInputSchema> = z.object({
+  email: z.string().toLowerCase(),
   makePrimary: z.boolean().optional(),
   redirectTo: z.string().optional(),
 });

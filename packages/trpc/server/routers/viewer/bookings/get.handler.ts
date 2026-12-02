@@ -1,4 +1,5 @@
 import dayjs from "@calcom/dayjs";
+import { hasProvenEmail, isEmailProven } from "@calcom/features/auth/lib/emailProof";
 import getAllUserBookings from "@calcom/features/bookings/lib/getAllUserBookings";
 import { isTextFilterValue } from "@calcom/features/data-table/lib/utils";
 import type { DB } from "@calcom/kysely";
@@ -17,13 +18,7 @@ import type { Kysely, SelectQueryBuilder } from "kysely";
 import { jsonArrayFrom, jsonObjectFrom } from "kysely/helpers/postgres";
 import type { TrpcSessionUser } from "../../../types";
 import type { TGetInputSchema } from "./get.schema";
-
-class PermissionCheckService {
-  constructor(_prisma?: unknown) {}
-  async checkPermission(..._args: unknown[]) { return true; }
-  async hasPermission(..._args: unknown[]) { return true; }
-  async getTeamIdsWithPermission(..._args: unknown[]): Promise<number[]> { return []; }
-}
+import { PermissionCheckService } from "@calcom/features/permissions/services/PermissionCheckService";
 
 type GetOptions = {
   ctx: {
@@ -133,6 +128,7 @@ export async function getBookings({
     attendeeEmailsFromUserIdsFilter,
     eventTypeIdsFromEventTypeIdsFilter,
     allAccessibleUserIds,
+    isUserEmailProven,
   ] = await Promise.all([
     getEventTypeIdsFromTeamIdsFilter(prisma, filters?.teamIds),
     getAttendeeEmailsFromUserIdsFilter(prisma, user.email, filters?.userIds),
@@ -141,6 +137,7 @@ export async function getBookings({
     needsUserIdsValidation
       ? getUserIdsFromTeamIds(prisma, teamIdsWithBookingPermission)
       : Promise.resolve([]),
+    hasProvenEmail(prisma, user.id),
   ]);
 
   const bookingQueries: { query: BookingsUnionQuery; tables: (keyof DB)[] }[] = [];
@@ -222,32 +219,36 @@ export async function getBookings({
       tables: ["Booking"],
     });
     // 2. Current user is an attendee
-    bookingQueries.push({
-      query: kysely
-        .selectFrom("Booking")
-        .select("Booking.id")
-        .select("Booking.startTime")
-        .select("Booking.endTime")
-        .select("Booking.createdAt")
-        .select("Booking.updatedAt")
-        .innerJoin("Attendee", "Attendee.bookingId", "Booking.id")
-        .where("Attendee.email", "=", user.email),
-      tables: ["Booking", "Attendee"],
-    });
-    // 3. Current user is an attendee via seats reference
-    bookingQueries.push({
-      query: kysely
-        .selectFrom("Booking")
-        .select("Booking.id")
-        .select("Booking.startTime")
-        .select("Booking.endTime")
-        .select("Booking.createdAt")
-        .select("Booking.updatedAt")
-        .innerJoin("BookingSeat", "BookingSeat.bookingId", "Booking.id")
-        .innerJoin("Attendee", "Attendee.bookingId", "Booking.id")
-        .where("Attendee.email", "=", user.email),
-      tables: ["Booking", "Attendee", "BookingSeat"],
-    });
+    // Bookings are linked to an account by attendee e-mail only when the account has proven the address.
+    // Sign-up does not prove it: anyone can register the address of somebody who booked as a guest.
+    if (isUserEmailProven) {
+      bookingQueries.push({
+        query: kysely
+          .selectFrom("Booking")
+          .select("Booking.id")
+          .select("Booking.startTime")
+          .select("Booking.endTime")
+          .select("Booking.createdAt")
+          .select("Booking.updatedAt")
+          .innerJoin("Attendee", "Attendee.bookingId", "Booking.id")
+          .where("Attendee.email", "=", user.email),
+        tables: ["Booking", "Attendee"],
+      });
+      // 3. Current user is an attendee via seats reference
+      bookingQueries.push({
+        query: kysely
+          .selectFrom("Booking")
+          .select("Booking.id")
+          .select("Booking.startTime")
+          .select("Booking.endTime")
+          .select("Booking.createdAt")
+          .select("Booking.updatedAt")
+          .innerJoin("BookingSeat", "BookingSeat.bookingId", "Booking.id")
+          .innerJoin("Attendee", "Attendee.bookingId", "Booking.id")
+          .where("Attendee.email", "=", user.email),
+        tables: ["Booking", "Attendee", "BookingSeat"],
+      });
+    }
     // 4. Scope depends on `user.orgId`:
     // - If Current user is ORG_OWNER/ADMIN or has booking.read permission, get bookings where organization/team members are attendees
     // PERFORMANCE: Use subquery with team membership instead of materializing all emails (can be 400+ for large orgs)
@@ -267,6 +268,14 @@ export async function getBookings({
               .select("users.email")
               .innerJoin("Membership", "Membership.userId", "users.id")
               .where("Membership.teamId", "in", teamIdsWithBookingPermission)
+              .where("Membership.accepted", "=", true)
+              // only members who have proven their address, see isEmailProven
+              .where((member) =>
+                member.or([
+                  member("users.emailVerified", "is not", null),
+                  member("users.isPlatformManaged", "=", true),
+                ])
+              )
           ),
         tables: ["Booking", "Attendee"],
       });
@@ -291,6 +300,14 @@ export async function getBookings({
               .select("users.email")
               .innerJoin("Membership", "Membership.userId", "users.id")
               .where("Membership.teamId", "in", teamIdsWithBookingPermission)
+              .where("Membership.accepted", "=", true)
+              // only members who have proven their address, see isEmailProven
+              .where((member) =>
+                member.or([
+                  member("users.emailVerified", "is not", null),
+                  member("users.isPlatformManaged", "=", true),
+                ])
+              )
           ),
         tables: ["Booking", "Attendee", "BookingSeat"],
       });
@@ -335,6 +352,7 @@ export async function getBookings({
               .selectFrom("Membership")
               .select("Membership.userId")
               .where("Membership.teamId", "in", teamIdsWithBookingPermission)
+              .where("Membership.accepted", "=", true)
           ),
         tables: ["Booking"],
       });
@@ -747,12 +765,16 @@ export async function getBookings({
   const bookings = await Promise.all(
     plainBookings.map(async (booking) => {
       // If seats are enabled, the event is not set to show attendees, and the current user is not the host, filter out attendees who are not the current user
-      if (
-        booking.seatsReferences.length &&
-        !booking.eventType?.seatsShowAttendees &&
-        !checkIfUserIsHost(user.id, booking)
-      ) {
+      const isSeatedBookingOfNonHost = booking.seatsReferences.length > 0 && !checkIfUserIsHost(user.id, booking);
+      if (isSeatedBookingOfNonHost && !booking.eventType?.seatsShowAttendees) {
         booking.attendees = booking.attendees.filter((attendee) => attendee.email === user.email);
+      }
+      // A seat reference is the secret that lets its holder view, reschedule and cancel that seat. An
+      // attendee only gets their own, whatever the "show attendees" setting says.
+      if (isSeatedBookingOfNonHost) {
+        booking.seatsReferences = booking.seatsReferences.filter(
+          (seat) => !!seat.attendee?.email && seat.attendee.email === user.email
+        );
       }
 
       let rescheduler = null;
@@ -912,9 +934,10 @@ async function getAttendeeEmailsFromUserIdsFilter(
       },
       select: {
         email: true,
+        emailVerified: true,
+        isPlatformManaged: true,
       },
-    })
-    .then((users) => users.map((user) => user.email));
+    });
 
   if (!attendeeEmailsFromUserIdsFilter || attendeeEmailsFromUserIdsFilter?.length === 0) {
     throw new TRPCError({
@@ -923,7 +946,8 @@ async function getAttendeeEmailsFromUserIdsFilter(
     });
   }
 
-  return attendeeEmailsFromUserIdsFilter;
+  // Attendee bookings are only attributed to users who have proven their address, see isEmailProven.
+  return attendeeEmailsFromUserIdsFilter.filter(isEmailProven).map((user) => user.email);
 }
 
 async function getEventTypeIdsFromEventTypeIdsFilter(prisma: PrismaClient, eventTypeIds?: number[]) {
@@ -989,6 +1013,7 @@ async function getUserIdsFromTeamIds(prisma: PrismaClient, teamIds: number[]): P
           teamId: {
             in: teamIds,
           },
+          accepted: true,
         },
       },
     },

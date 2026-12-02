@@ -1,6 +1,5 @@
-import dayjs from "@calcom/dayjs";
 import { sendPasswordResetEmail } from "@calcom/emails/auth-email-service";
-import { PASSWORD_RESET_EXPIRY_HOURS } from "@calcom/features/auth/lib/passwordResetRequest";
+import { createPasswordReset } from "@calcom/features/auth/lib/passwordResetRequest";
 import { getTranslation } from "@calcom/i18n/server";
 import { prisma } from "@calcom/prisma";
 
@@ -34,16 +33,7 @@ const sendPasswordResetHandler = async ({ input }: GetOptions) => {
 
   const t = await getTranslation(user.locale ?? "en", "common");
 
-  const expiry = dayjs().add(PASSWORD_RESET_EXPIRY_HOURS, "hours").toDate();
-
-  const passwordResetToken = await prisma.resetPasswordRequest.create({
-    data: {
-      email: user.email,
-      expires: expiry,
-    },
-  });
-
-  const resetLink = `${process.env.NEXT_PUBLIC_WEBAPP_URL}/auth/forgot-password/${passwordResetToken.id}`;
+  const resetLink = await createPasswordReset(user.email);
   await sendPasswordResetEmail({
     language: t,
     user: {

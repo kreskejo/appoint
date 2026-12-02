@@ -11,11 +11,6 @@ export async function checkInstalled(slug: string, userId: number) {
   }
 }
 
-export async function isAppInstalled({ appId, userId }: { appId: string; userId: number }) {
-  const alreadyInstalled = await CredentialRepository.findByAppIdAndUserId({ appId, userId });
-  return !!alreadyInstalled;
-}
-
 type InstallationArgs = {
   appType: string;
   user: {

@@ -4,7 +4,6 @@ import { ErrorWithCode } from "@calcom/lib/errors";
 import logger from "@calcom/lib/logger";
 import { getTranslation } from "@calcom/i18n/server";
 import { Prisma } from "@calcom/prisma/client";
-import type { WrongAssignmentReportStatus } from "@calcom/prisma/enums";
 import { WebhookTriggerEvents } from "@calcom/prisma/enums";
 import type { BookingRepository } from "../repositories/BookingRepository";
 import type { WrongAssignmentReportRepository } from "../repositories/WrongAssignmentReportRepository";

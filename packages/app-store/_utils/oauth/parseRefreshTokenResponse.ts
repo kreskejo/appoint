@@ -17,12 +17,13 @@ export const minimumTokenResponseSchema = z
     }
   });
 
-export type ParseRefreshTokenResponse<S extends z.ZodTypeAny> =
+export type ParseRefreshTokenResponse<S extends z.ZodType> =
   | z.infer<S>
   | z.infer<typeof minimumTokenResponseSchema>;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const parseRefreshTokenResponse = (response: any, schema: z.ZodTypeAny) => {
+// biome-ignore lint/suspicious/noExplicitAny: the token schemas of the apps differ
+const parseRefreshTokenResponse = (response: any, schema: z.ZodType<any>) => {
   let refreshTokenResponse;
   const credentialSyncingEnabled =
     APP_CREDENTIAL_SHARING_ENABLED && process.env.CALCOM_CREDENTIAL_SYNC_ENDPOINT;

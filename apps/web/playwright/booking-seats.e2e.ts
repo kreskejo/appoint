@@ -513,9 +513,13 @@ test.describe("Reschedule for booking with seats", () => {
     users,
     bookings,
   }) => {
+    // The second attendee signs in below and opens the first booking in her list. The other tests of this
+    // file run at the same time and book for "second+seats@cal.com", so with that address the list also
+    // held their bookings and the first one was sometimes not this test's.
+    const secondAttendeeEmail = `second+seats-${uuidv4().slice(0, 8)}@cal.com`;
     const { booking } = await createUserWithSeatedEventAndAttendees({ users, bookings }, [
       { name: "John First", email: "first+seats@cal.com", timeZone: "Europe/Berlin" },
-      { name: "Jane Second", email: "second+seats@cal.com", timeZone: "Europe/Berlin" },
+      { name: "Jane Second", email: secondAttendeeEmail, timeZone: "Europe/Berlin" },
     ]);
 
     const bookingAttendees = await prisma.attendee.findMany({
@@ -551,7 +555,7 @@ test.describe("Reschedule for booking with seats", () => {
 
     const secondUser = await users.create({
       name: "Jane Second",
-      email: "second+seats@cal.com",
+      email: secondAttendeeEmail,
     });
     await secondUser.apiLogin();
 
@@ -592,7 +596,7 @@ test.describe("Reschedule for booking with seats", () => {
 
     const emailElement = page.locator("input[name=email]");
     const email = await emailElement.inputValue();
-    expect(email).toBe("second+seats@cal.com");
+    expect(email).toBe(secondAttendeeEmail);
 
     // Complete the reschedule
     await confirmReschedule(page);
@@ -602,5 +606,15 @@ test.describe("Reschedule for booking with seats", () => {
     await expect(page).toHaveURL(/\/booking\/.*/);
   });
 
-  // @TODO: force 404 when rescheduleUid is not found
+  test("Should return a 404 when the rescheduleUid doesn't exist", async ({ page, users, bookings }) => {
+    const { user, eventType } = await createUserWithSeatedEventAndAttendees({ users, bookings }, [
+      { name: "John First", email: "first+seats@cal.com", timeZone: "Europe/Berlin" },
+      { name: "Jane Second", email: "second+seats@cal.com", timeZone: "Europe/Berlin" },
+    ]);
+
+    const response = await page.goto(
+      `/${user.username}/${eventType.slug}?rescheduleUid=${randomString(10)}&bookingUid=null`
+    );
+    expect(response?.status()).toBe(404);
+  });
 });

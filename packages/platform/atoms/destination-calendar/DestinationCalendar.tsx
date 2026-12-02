@@ -1,10 +1,10 @@
 import { useLocale } from "@calcom/lib/hooks/useLocale";
-import type { ReminderMinutes } from "@calcom/trpc/server/routers/viewer/calendars/setDestinationReminder.schema";
 import { Label } from "@calcom/ui/components/form";
 
 import { cn } from "../src/lib/utils";
 import type { DestinationCalendarProps } from "./DestinationCalendarSelector";
 import { DestinationCalendarSelector } from "./DestinationCalendarSelector";
+import type { ReminderMinutes } from "./DestinationReminderSelector";
 import { DestinationReminderSelector } from "./DestinationReminderSelector";
 
 type DestinationHeaderClassnames = {

@@ -1,3 +1,4 @@
+import { getPaymentCredentialWhere } from "@calcom/app-store/_utils/payments/getPaymentCredentialWhere";
 import process from "node:process";
 import processExternalId from "@calcom/app-store/_utils/calendars/processExternalId";
 import { getPaymentAppData } from "@calcom/app-store/_utils/payments/getPaymentAppData";
@@ -39,7 +40,6 @@ import { getUsernameList } from "@calcom/features/eventtypes/lib/defaultEvents";
 import { getEventName, updateHostInEventName } from "@calcom/features/eventtypes/lib/eventNaming";
 import { getFullName } from "@calcom/features/form-builder/utils";
 import type { HashedLinkService } from "@calcom/features/hashedLink/lib/service/HashedLinkService";
-import { ProfileRepository } from "@calcom/features/profile/repositories/ProfileRepository";
 import { handleAnalyticsEvents } from "@calcom/features/tasker/tasks/analytics/handleAnalyticsEvents";
 import type { UserRepository } from "@calcom/features/users/repositories/UserRepository";
 import { UsersRepository } from "@calcom/features/users/users.repository";
@@ -56,7 +56,7 @@ import { getTranslation } from "@calcom/i18n/server";
 import { groupHostsByGroupId } from "@calcom/lib/bookings/hostGroupUtils";
 import { shouldIgnoreContactOwner } from "@calcom/lib/bookings/routing/utils";
 import { getVideoCallUrlFromCalEvent } from "@calcom/lib/CalEventParser";
-import { DEFAULT_GROUP_ID, ENABLE_ASYNC_TASKER } from "@calcom/lib/constants";
+import { DEFAULT_GROUP_ID, ENABLE_ASYNC_TASKER, APP_NAME } from "@calcom/lib/constants";
 import { ErrorCode } from "@calcom/lib/errorCodes";
 import { ErrorWithCode } from "@calcom/lib/errors";
 import { extractBaseEmail } from "@calcom/lib/extract-base-email";
@@ -76,12 +76,12 @@ import type {
   AdditionalInformation,
   AppsStatus,
   CalEventResponses,
-  CalendarEvent,
 } from "@calcom/types/Calendar";
 import type { CredentialForCalendarService } from "@calcom/types/Credential";
 import type { EventResult, PartialReference } from "@calcom/types/EventManager";
-import short, { uuid } from "short-uuid";
-import { v5 as uuidv5 } from "uuid";
+import { createTranslator } from "short-uuid";
+import { v4 as uuid } from "uuid";
+import { v4 as uuidv4, v5 as uuidv5 } from "uuid";
 import type { BookingRepository } from "../../repositories/BookingRepository";
 import { BookingActionMap, type BookingActionType, BookingEmailSmsHandler } from "../BookingEmailSmsHandler";
 import { getAllCredentialsIncludeServiceAccountKey } from "../getAllCredentialsForUsersOnEvent/getAllCredentials";
@@ -106,7 +106,13 @@ import { loadAndValidateUsers } from "../handleNewBooking/loadAndValidateUsers";
 import type { BookingType } from "../handleNewBooking/originalRescheduledBookingUtils";
 import { getOriginalRescheduledBooking } from "../handleNewBooking/originalRescheduledBookingUtils";
 import { scheduleNoShowTriggers } from "../handleNewBooking/scheduleNoShowTriggers";
+import { toPublicBookingResponse } from "../handleNewBooking/toPublicBookingResponse";
 import type { IEventTypePaymentCredentialType, Invitee, IsFixedAwareUser } from "../handleNewBooking/types";
+import {
+  assertValidRescheduleTarget,
+  isRescheduleByOriginalParty,
+} from "../handleNewBooking/validateRescheduleTarget";
+import { validateBookingTimeIsWithinRollingWindow } from "../handleNewBooking/validateBookingTimeIsWithinRollingWindow";
 import { validateBookingTimeIsNotOutOfBounds } from "../handleNewBooking/validateBookingTimeIsNotOutOfBounds";
 import { validateEventLength } from "../handleNewBooking/validateEventLength";
 import handleSeats from "../handleSeats/handleSeats";
@@ -115,7 +121,7 @@ import type { BookingEventHandlerService } from "../onBookingEvents/BookingEvent
 import type { BookingRescheduledPayload } from "../onBookingEvents/types";
 import { isWithinMinimumRescheduleNotice } from "../reschedule/isWithinMinimumRescheduleNotice";
 
-const translator = short();
+const translator = createTranslator();
 
 type IsFixedAwareUserWithCredentials = Omit<IsFixedAwareUser, "credentials"> & {
   credentials: CredentialForCalendarService[];
@@ -433,6 +439,77 @@ export interface IBookingServiceDependencies {
   webhookProducer: IWebhookProducerService;
 }
 
+/**
+ * Refuses a booking without a private link when the event type is hidden and has private links.
+ * The owner and the hosts of the event type are let through.
+ */
+async function assertNotHiddenBehindPrivateLinks({
+  eventTypeId,
+  userId,
+  prismaClient,
+}: {
+  eventTypeId: number;
+  userId: number | undefined;
+  prismaClient: PrismaClient;
+}) {
+  if (!eventTypeId) return;
+  const hiddenEventType = await prismaClient.eventType.findFirst({
+    where: { id: eventTypeId, hidden: true },
+    select: {
+      userId: true,
+      users: { select: { id: true } },
+      hosts: { select: { userId: true } },
+    },
+  });
+  if (!hiddenEventType) return;
+
+  const privateLinks = await prismaClient.hashedLink.count({ where: { eventTypeId } });
+  if (privateLinks === 0) return;
+
+  const isHost =
+    !!userId &&
+    userId > 0 &&
+    (hiddenEventType.userId === userId ||
+      hiddenEventType.users.some((user) => user.id === userId) ||
+      hiddenEventType.hosts.some((host) => host.userId === userId));
+  if (isHost) return;
+
+  throw new HttpError({ statusCode: 404, message: ErrorCode.EventTypeNotFound });
+}
+
+/**
+ * True when the signed-in user is the organizer of the booking or owns (verified) the booker's e-mail address.
+ * Anonymous callers never qualify.
+ */
+async function isBookingOfSignedInUser({
+  prismaClient,
+  userId,
+  bookingUserId,
+  bookerEmail,
+}: {
+  prismaClient: PrismaClient;
+  userId: number | undefined;
+  bookingUserId: number | null;
+  bookerEmail: string;
+}): Promise<boolean> {
+  if (!userId || userId <= 0) return false;
+  if (bookingUserId === userId) return true;
+
+  const user = await prismaClient.user.findFirst({
+    where: { id: userId, emailVerified: { not: null } },
+    select: {
+      email: true,
+      secondaryEmails: { where: { emailVerified: { not: null } }, select: { email: true } },
+    },
+  });
+  if (!user) return false;
+
+  const normalizedBookerEmail = bookerEmail.trim().toLowerCase();
+  return [user.email, ...(user.secondaryEmails ?? []).map((secondaryEmail) => secondaryEmail.email)].some(
+    (email) => email.trim().toLowerCase() === normalizedBookerEmail
+  );
+}
+
 async function validateRescheduleRestrictions({
   rescheduleUid,
   userId,
@@ -505,6 +582,8 @@ async function handler(
     skipAvailabilityCheck = false,
     skipEventLimitsCheck = false,
     skipCalendarSyncTaskCreation = false,
+    allowUnlistedLocation = false,
+    provenBookingUids = [],
     traceContext: passedTraceContext,
   } = input;
   let bookingEmailsAndSmsTaskerAction: BookingActionType = BookingActionMap.requested;
@@ -547,6 +626,7 @@ async function handler(
     reqBody: rawBookingData,
     eventType,
     schema: bookingDataSchema,
+    allowUnlistedLocation,
   });
 
   const {
@@ -578,12 +658,83 @@ async function handler(
 
   const emailsAndSmsHandler = new BookingEmailSmsHandler({ logger: tracingLogger });
 
+  // Every object this handler returns goes to the booker; see toPublicBookingResponse.
+  const publicResponseContext = {
+    bookerEmail,
+    seatsPerTimeSlot: eventType.seatsPerTimeSlot,
+    seatsShowAttendees: eventType.seatsShowAttendees,
+    hideOrganizerEmail: eventType.hideOrganizerEmail,
+  };
+
+  const dynamicUserList =Array.isArray(reqBody.user) ? reqBody.user : getUsernameList(reqBody.user);
+
+  const bookingSeat = reqBody.rescheduleUid ? await getSeatedBooking(reqBody.rescheduleUid) : null;
+  const rescheduleUid = bookingSeat ? bookingSeat.booking.uid : reqBody.rescheduleUid;
+
+  let originalRescheduledBooking = rescheduleUid
+    ? await getOriginalRescheduledBooking(rescheduleUid, !!eventType.seatsPerTimeSlot)
+    : null;
+
+  // `rescheduleUid` comes from the client. Nothing of the original booking may be used before it is clear that
+  // it is a booking of this very event type that may be rescheduled.
+  if (originalRescheduledBooking) {
+    await assertValidRescheduleTarget({
+      originalBooking: originalRescheduledBooking,
+      eventType,
+      eventTypeSlug,
+      dynamicUserList,
+      prismaClient: deps.prismaClient,
+    });
+  }
+
+  const isReschedule = !!originalRescheduledBooking;
+
+  // A private link is a capability for one event type, possibly with an expiry date or a usage limit. It is
+  // checked here, before anything is created; its usage is taken right before the booking is written.
+  const privateLink = hasHashedBookingLink && reqBody.hashedLink ? reqBody.hashedLink : null;
+  if (privateLink) {
+    const privateLinkRow = await deps.prismaClient.hashedLink.findUnique({
+      where: { link: privateLink },
+      select: { eventTypeId: true },
+    });
+    if (!privateLinkRow || privateLinkRow.eventTypeId !== eventType.id) {
+      throw new HttpError({ statusCode: 400, message: ErrorCode.PrivateLinkExpired });
+    }
+    // Moving an existing booking does not need (or use up) a fresh usage of the link.
+    if (!isReschedule) {
+      try {
+        await deps.hashedLinkService.validate(privateLink);
+      } catch {
+        throw new HttpError({ statusCode: 400, message: ErrorCode.PrivateLinkExpired });
+      }
+    }
+  }
+
+  // A hidden event type that has private links is booked through those links only. Its direct address
+  // would otherwise be a way around the expiry date and the usage limit of the links. Its hosts may still
+  // book it themselves, and an existing booking may be moved.
+  if (!privateLink && !isReschedule) {
+    await assertNotHiddenBehindPrivateLinks({
+      eventTypeId: eventType.id,
+      userId,
+      prismaClient: deps.prismaClient,
+    });
+  }
+
+  // A reschedule only skips the booker checks below when it keeps the booker (or the organizer moves it).
+  const isRescheduleByOriginalBookerOrOrganizer = isRescheduleByOriginalParty({
+    originalBooking: originalRescheduledBooking,
+    bookerEmail,
+    seatAttendeeEmail: bookingSeat ? bookingSeat.attendee.email : undefined,
+    userId,
+  });
+
   try {
     await checkIfBookerEmailIsBlocked({
       loggedInUserId: userId,
       bookerEmail,
       verificationCode: reqBody.verificationCode,
-      isReschedule: !!rawBookingData.rescheduleUid,
+      isReschedule: isRescheduleByOriginalBookerOrOrganizer,
     });
   } catch (error) {
     if (error instanceof ErrorWithCode) {
@@ -601,7 +752,7 @@ async function handler(
     null;
   spamCheckService.startCheck({ email: bookerEmail, organizationId: eventTypeOrganizationId });
 
-  if (!rawBookingData.rescheduleUid) {
+  if (!isRescheduleByOriginalBookerOrOrganizer) {
     await checkActiveBookingsLimitForBooker({
       eventTypeId,
       maxActiveBookingsPerBooker: eventType.maxActiveBookingsPerBooker,
@@ -610,7 +761,7 @@ async function handler(
     });
   }
 
-  if (eventType.requiresBookerEmailVerification && !rawBookingData.rescheduleUid) {
+  if (eventType.requiresBookerEmailVerification && !isRescheduleByOriginalBookerOrOrganizer) {
     const verificationCode = reqBody.verificationCode;
     if (!verificationCode) {
       throw new HttpError({
@@ -637,7 +788,6 @@ async function handler(
   // Why are we only using "en" locale
   const tGuests = await getTranslation("en", "common");
 
-  const dynamicUserList = Array.isArray(reqBody.user) ? reqBody.user : getUsernameList(reqBody.user);
   if (!eventType)
     throw new HttpError({
       statusCode: 404,
@@ -651,15 +801,22 @@ async function handler(
     });
   }
 
-  const bookingSeat = reqBody.rescheduleUid ? await getSeatedBooking(reqBody.rescheduleUid) : null;
-  const rescheduleUid = bookingSeat ? bookingSeat.booking.uid : reqBody.rescheduleUid;
-  const isNormalBookingOrFirstRecurringSlot = input.bookingData.allRecurringDates
-    ? !!input.bookingData.isFirstRecurringSlot
-    : true;
-
-  let originalRescheduledBooking = rescheduleUid
-    ? await getOriginalRescheduledBooking(rescheduleUid, !!eventType.seatsPerTimeSlot)
-    : null;
+  // The recurring fields are only meaningful on a recurring event type. On any other event type they would
+  // merely switch off checks (see the availability check for the slots after the first one).
+  if (input.bookingData.allRecurringDates) {
+    if (!eventType.recurringEvent) {
+      throw new HttpError({ statusCode: 400, message: "This event type is not a recurring event" });
+    }
+    if (input.bookingData.allRecurringDates.length > eventType.recurringEvent.count) {
+      throw new HttpError({
+        statusCode: 400,
+        message: `This event type allows at most ${eventType.recurringEvent.count} occurrences`,
+      });
+    }
+  }
+  // The id that groups a series is confirmed, rejected and cancelled as a whole, so it is only kept for
+  // recurring event types; for a series created by RecurringBookingService it is generated on the server.
+  const recurringEventId = eventType.recurringEvent ? reqBody.recurringEventId : undefined;
 
   const paymentAppData = getPaymentAppData({
     ...eventType,
@@ -691,6 +848,22 @@ async function handler(
     });
 
     if (existingBooking) {
+      // The lookup is keyed on an e-mail address and a start time, both of which anybody can type in. The
+      // existing booking (its uid is the capability to view, cancel and reschedule it) is only handed to the
+      // browser that created it, or to a caller who is signed in as its organizer or as the owner of the
+      // booker's address.
+      const isExistingBookingOfCaller =
+        provenBookingUids.includes(existingBooking.uid) ||
+        (await isBookingOfSignedInUser({
+          prismaClient: deps.prismaClient,
+          userId,
+          bookingUserId: existingBooking.userId,
+          bookerEmail,
+        }));
+      if (!isExistingBookingOfCaller) {
+        throw new HttpError({ statusCode: 409, message: ErrorCode.AlreadySignedUpForBooking });
+      }
+
       const hasPayments = existingBooking.payment.length > 0;
       const isPaidBooking = existingBooking.paid || !hasPayments;
 
@@ -708,21 +881,24 @@ async function handler(
         seatReferenceUid: "",
       };
 
-      return {
-        ...bookingResponse,
-        luckyUsers: bookingResponse.userId ? [bookingResponse.userId] : [],
-        isDryRun,
-        ...(isDryRun ? { troubleshooterData } : {}),
-        paymentUid: firstPayment?.uid,
-        paymentId: firstPayment?.id,
-        previousBooking: originalRescheduledBooking
-          ? {
-              uid: originalRescheduledBooking.uid,
-              startTime: originalRescheduledBooking.startTime,
-              endTime: originalRescheduledBooking.endTime,
-            }
-          : null,
-      };
+      return toPublicBookingResponse(
+        {
+          ...bookingResponse,
+          luckyUsers: bookingResponse.userId ? [bookingResponse.userId] : [],
+          isDryRun,
+          ...(isDryRun ? { troubleshooterData } : {}),
+          paymentUid: firstPayment?.uid,
+          paymentId: firstPayment?.id,
+          previousBooking: originalRescheduledBooking
+            ? {
+                uid: originalRescheduledBooking.uid,
+                startTime: originalRescheduledBooking.startTime,
+                endTime: originalRescheduledBooking.endTime,
+              }
+            : null,
+        },
+        publicResponseContext
+      );
     }
   }
 
@@ -769,6 +945,15 @@ async function handler(
     eventTimeZone,
     tracingLogger
   );
+
+  // The exact end of a rolling window depends on which days are bookable; see the function.
+  await validateBookingTimeIsWithinRollingWindow({
+    eventType,
+    start: reqBody.start,
+    timeZone: reqBody.timeZone,
+    isTeamEventType,
+    rescheduleUid: reqBody.rescheduleUid,
+  });
 
   validateEventLength({
     reqBodyStart: reqBody.start,
@@ -1128,21 +1313,41 @@ async function handler(
           .flat()
           .map((u) => u.id),
       };
-    } else if (
-      input.bookingData.allRecurringDates &&
-      eventType.schedulingType === SchedulingType.ROUND_ROBIN
-    ) {
-      // all recurring slots except the first one
-      const luckyUsersFromFirstBooking = luckyUsers
-        ? eventTypeWithUsers.users.filter((user) => luckyUsers.find((luckyUserId) => luckyUserId === user.id))
-        : [];
-      const fixedHosts = eventTypeWithUsers.users.filter((user: IsFixedAwareUser) => user.isFixed);
-      users = [...fixedHosts, ...luckyUsersFromFirstBooking];
-      troubleshooterData = {
-        ...troubleshooterData,
-        luckyUsersFromFirstBooking: luckyUsersFromFirstBooking.map((u) => u.id),
-        fixedUsers: fixedHosts.map((u) => u.id),
-      };
+    } else {
+      if (eventType.schedulingType === SchedulingType.ROUND_ROBIN) {
+        // all recurring slots except the first one
+        const luckyUsersFromFirstBooking = luckyUsers
+          ? eventTypeWithUsers.users.filter((user) =>
+              luckyUsers.find((luckyUserId) => luckyUserId === user.id)
+            )
+          : [];
+        const fixedHosts = eventTypeWithUsers.users.filter((user: IsFixedAwareUser) => user.isFixed);
+        users = [...fixedHosts, ...luckyUsersFromFirstBooking];
+        troubleshooterData = {
+          ...troubleshooterData,
+          luckyUsersFromFirstBooking: luckyUsersFromFirstBooking.map((u) => u.id),
+          fixedUsers: fixedHosts.map((u) => u.id),
+        };
+      }
+
+      // Every slot of a series has to be free, not only the first one. `skipAvailabilityCheck` is not part
+      // of the request body; RecurringBookingService sets it once it has checked all dates of the series.
+      if (!skipAvailabilityCheck) {
+        // At this point `users` are the hosts this slot is assigned to; each of them has to be free.
+        for (const assignedUser of users as IsFixedAwareUserWithCredentials[]) {
+          await ensureAvailableUsers(
+            { ...eventTypeWithUsers, users: [assignedUser] },
+            {
+              dateFrom: dayjs(reqBody.start).tz(reqBody.timeZone).format(),
+              dateTo: dayjs(reqBody.end).tz(reqBody.timeZone).format(),
+              timeZone: reqBody.timeZone,
+              originalRescheduledBooking,
+            },
+            tracingLogger,
+            calendarFetchMode
+          );
+        }
+      }
     }
   }
 
@@ -1230,9 +1435,17 @@ async function handler(
     emailToRequiresVerification.set(matchedBase, user.requiresBookerEmailVerification === true);
   }
 
+  // The blocklist applies to guests as it does to the booker (R2B-02)
+  const watchlistBlockedGuests = await spamCheckService.getBlockedEmails(reqGuests || [], eventTypeOrganizationId);
+
   const guestsRemoved: string[] = [];
   const guests = (reqGuests || []).reduce((guestArray, guest) => {
     const baseGuestEmail = extractBaseEmail(guest).toLowerCase();
+
+    if (watchlistBlockedGuests.has(guest.trim().toLowerCase())) {
+      guestsRemoved.push(guest);
+      return guestArray;
+    }
 
     if (blacklistedGuestEmails.includes(baseGuestEmail)) {
       guestsRemoved.push(guest);
@@ -1263,7 +1476,7 @@ async function handler(
     tracingLogger.info("Removed guests from the booking", guestsRemoved);
   }
 
-  const seed = `${organizerUser.username}:${dayjs(reqBody.start).utc().format()}:${Date.now()}`;
+  const seed = `${organizerUser.username}:${dayjs(reqBody.start).utc().format()}:${Date.now()}:${uuidv4()}`;
   const uid = translator.fromUUID(uuidv5(seed, uuidv5.URL));
 
   // For static link based video apps, it would have the static URL value instead of it's type(e.g. integrations:campfire_video)
@@ -1320,7 +1533,7 @@ async function handler(
   });
 
   const organizerOrganizationId = organizerOrganizationProfile?.organizationId;
-  const bookerUrl = process.env.NEXT_PUBLIC_WEBAPP_URL || "https://app.cal.com";
+  const bookerUrl = process.env.NEXT_PUBLIC_WEBAPP_URL || "http://localhost:3000";
 
   const destinationCalendar = eventType.destinationCalendar
     ? [eventType.destinationCalendar]
@@ -1344,7 +1557,7 @@ async function handler(
 
   // Only attach recurring config when this booking belongs to a recurring series.
   const computedRecurringEvent =
-    reqBody.recurringEventId && eventType.recurringEvent
+    recurringEventId && eventType.recurringEvent
       ? { ...eventType.recurringEvent, count: recurringCount ?? eventType.recurringEvent.count }
       : undefined;
 
@@ -1580,6 +1793,21 @@ async function handler(
     };
   }
 
+  // Take the usage of a private link now, atomically (the update only succeeds while usages are left), so
+  // that a used-up or expired link cannot produce a booking. A series takes one usage, a reschedule none.
+  if (
+    privateLink &&
+    !isDryRun &&
+    !isReschedule &&
+    (!input.bookingData.allRecurringDates || input.bookingData.isFirstRecurringSlot)
+  ) {
+    try {
+      await deps.hashedLinkService.validateAndIncrementUsage(privateLink);
+    } catch {
+      throw new HttpError({ statusCode: 400, message: ErrorCode.PrivateLinkExpired });
+    }
+  }
+
   // For seats, if the booking already exists then we want to add the new attendee to the existing booking
   if (eventType.seatsPerTimeSlot) {
     const newBooking = await handleSeats({
@@ -1630,17 +1858,20 @@ async function handler(
         isDryRun: isDryRun,
         ...(isDryRun ? { troubleshooterData } : {}),
       };
-      return {
-        ...bookingResponse,
-        ...luckyUserResponse,
-        previousBooking: originalRescheduledBooking
-          ? {
-              uid: originalRescheduledBooking.uid,
-              startTime: originalRescheduledBooking.startTime,
-              endTime: originalRescheduledBooking.endTime,
-            }
-          : null,
-      };
+      return toPublicBookingResponse(
+        {
+          ...bookingResponse,
+          ...luckyUserResponse,
+          previousBooking: originalRescheduledBooking
+            ? {
+                uid: originalRescheduledBooking.uid,
+                startTime: originalRescheduledBooking.startTime,
+                endTime: originalRescheduledBooking.endTime,
+              }
+            : null,
+        },
+        publicResponseContext
+      );
     } else {
       // Rescheduling logic for the original seated event was handled in handleSeats
       // We want to use new booking logic for the new time slot
@@ -1709,7 +1940,7 @@ async function handler(
         reqBody: {
           user: reqBody.user,
           metadata: reqBody.metadata,
-          recurringEventId: reqBody.recurringEventId,
+          recurringEventId,
         },
         eventType: {
           eventTypeData: eventType,
@@ -2222,7 +2453,8 @@ async function handler(
       userEmail: booking.user?.email ?? null,
     },
     organizerUser,
-    hashedLink: hasHashedBookingLink ? (reqBody.hashedLink ?? null) : null,
+    // The usage of a private link was already taken before the booking was created.
+    hashedLink: null,
     isDryRun,
     bookerEmail,
     bookerName: fullName,
@@ -2259,7 +2491,12 @@ async function handler(
     // Load credentials.app.categories
     const credentialPaymentAppCategories = await deps.prismaClient.credential.findMany({
       where: {
-        ...(paymentAppData.credentialId ? { id: paymentAppData.credentialId } : { userId: organizerUser.id }),
+        // A credential named by the event type has to belong to the organizer, the event type's owner or team
+        ...(await getPaymentCredentialWhere({
+          credentialId: paymentAppData.credentialId,
+          organizerUserId: organizerUser.id,
+          eventTypeId: eventType.id,
+        })),
         app: {
           categories: {
             hasSome: ["payment"],
@@ -2342,23 +2579,26 @@ async function handler(
       seatReferenceUid: evt.attendeeSeatId,
     };
 
-    return {
-      ...bookingResponse,
-      ...luckyUserResponse,
-      message: "Payment required",
-      paymentRequired: true,
-      paymentUid: payment?.uid,
-      paymentId: payment?.id,
-      isDryRun,
-      ...(isDryRun ? { troubleshooterData } : {}),
-      previousBooking: originalRescheduledBooking
-        ? {
-            uid: originalRescheduledBooking.uid,
-            startTime: originalRescheduledBooking.startTime,
-            endTime: originalRescheduledBooking.endTime,
-          }
-        : null,
-    };
+    return toPublicBookingResponse(
+      {
+        ...bookingResponse,
+        ...luckyUserResponse,
+        message: "Payment required",
+        paymentRequired: true,
+        paymentUid: payment?.uid,
+        paymentId: payment?.id,
+        isDryRun,
+        ...(isDryRun ? { troubleshooterData } : {}),
+        previousBooking: originalRescheduledBooking
+          ? {
+              uid: originalRescheduledBooking.uid,
+              startTime: originalRescheduledBooking.startTime,
+              endTime: originalRescheduledBooking.endTime,
+            }
+          : null,
+      },
+      publicResponseContext
+    );
   }
 
   tracingLogger.debug(`Booking ${organizerUser.username} completed`);
@@ -2521,7 +2761,7 @@ async function handler(
       bookingInfo: {
         name: fullName,
         email: bookerEmail,
-        eventName: "Cal.diy lead",
+        eventName: `${APP_NAME} lead`,
       },
       isTeamEventType,
     });
@@ -2561,22 +2801,25 @@ async function handler(
     paymentRequired: false,
   };
 
-  return {
-    ...bookingResponse,
-    ...luckyUserResponse,
-    isDryRun,
-    ...(isDryRun ? { troubleshooterData } : {}),
-    references: referencesToCreate,
-    seatReferenceUid: evt.attendeeSeatId,
-    videoCallUrl: metadata?.videoCallUrl,
-    previousBooking: originalRescheduledBooking
-      ? {
-          uid: originalRescheduledBooking.uid,
-          startTime: originalRescheduledBooking.startTime,
-          endTime: originalRescheduledBooking.endTime,
-        }
-      : null,
-  };
+  return toPublicBookingResponse(
+    {
+      ...bookingResponse,
+      ...luckyUserResponse,
+      isDryRun,
+      ...(isDryRun ? { troubleshooterData } : {}),
+      references: referencesToCreate,
+      seatReferenceUid: evt.attendeeSeatId,
+      videoCallUrl: metadata?.videoCallUrl,
+      previousBooking: originalRescheduledBooking
+        ? {
+            uid: originalRescheduledBooking.uid,
+            startTime: originalRescheduledBooking.startTime,
+            endTime: originalRescheduledBooking.endTime,
+          }
+        : null,
+    },
+    publicResponseContext
+  );
 }
 
 /**

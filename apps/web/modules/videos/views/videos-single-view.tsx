@@ -1,5 +1,6 @@
 "use client";
 
+import { isHttpUrl } from "@calcom/lib/urlScheme";
 import dayjs from "@calcom/dayjs";
 import {
   RECORDING_DEFAULT_ICON,
@@ -192,7 +193,7 @@ export default function JoinCall(props: PageProps) {
         ) : (
           <img
             className="fixed z-10 hidden h-5 sm:inline-block"
-            src={`${WEBSITE_URL}/cal-logo-word-dark.svg`}
+            src={`${WEBSITE_URL}/appoint-logo-word-dark.svg`}
             alt="Logo"
             style={{
               top: 47,
@@ -536,7 +537,7 @@ export function VideoMeetingInfo(props: VideoMeetingInfo) {
   const timeZone = booking.user?.timeZone;
 
   useDailyEvent("left-meeting", () => {
-    if (rediectAttendeeToOnExit) {
+    if (rediectAttendeeToOnExit && isHttpUrl(rediectAttendeeToOnExit)) {
       window.location.href = rediectAttendeeToOnExit;
     }
   });

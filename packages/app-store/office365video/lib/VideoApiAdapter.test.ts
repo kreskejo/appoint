@@ -1,4 +1,4 @@
-import prismaMock from "@calcom/testing/lib/__mocks__/prismaMock";
+
 
 import { expect, test, vi, describe } from "vitest";
 
@@ -136,7 +136,7 @@ describe("createMeeting", () => {
       endTime: new Date(),
     };
 
-    await expect(() => videoApi?.createMeeting(event)).rejects.toThrowError(
+    await expect(() => videoApi?.createMeeting(event)).rejects.toThrow(
       "Error creating MS Teams meeting"
     );
     expect(OAuthManager).toHaveBeenCalled();
@@ -178,7 +178,7 @@ describe("createMeeting", () => {
       endTime: new Date(),
     };
 
-    await expect(() => videoApi?.createMeeting(event)).rejects.toThrowError("Internal Server Error");
+    await expect(() => videoApi?.createMeeting(event)).rejects.toThrow("Internal Server Error");
     expect(OAuthManager).toHaveBeenCalled();
     expect(mockRequestRaw).toHaveBeenCalledWith({
       url: URLS.CREATE_MEETING.url,
@@ -266,7 +266,7 @@ describe("updateMeeting", () => {
       endTime: new Date(),
     };
 
-    await expect(() => videoApi?.updateMeeting(null, event)).rejects.toThrowError("Internal Server Error");
+    await expect(() => videoApi?.updateMeeting(null, event)).rejects.toThrow("Internal Server Error");
     expect(OAuthManager).toHaveBeenCalled();
     expect(mockRequestRaw).toHaveBeenCalledWith({
       url: URLS.CREATE_MEETING.url,

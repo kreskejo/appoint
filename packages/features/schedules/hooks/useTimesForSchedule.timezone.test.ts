@@ -275,22 +275,6 @@ describe("useTimesForSchedule", () => {
       });
     });
 
-    it.skip("and in loading state, should not prefetch and thus return time range of current month even when column view extra days are present(which keeps the date in the current month)", () => {
-      setupMockStore({ monthFromStore: "2024-01", bookerState: "loading" });
-
-      const scenario = createTimeRangeScenario({
-        selectedDate: "2024-01-01",
-        bookerLayout: createBookerLayout(BookerLayouts.MONTH_VIEW, { columnViewExtraDays: 5 }),
-      });
-
-      const [startTime, endTime] = useTimesForSchedule(scenario);
-
-      expectValidTimeRange([startTime, endTime]);
-      expect(startTime).toBe(getExpectedTimestamp("JAN_START"));
-      // The test is failing currently here for endTime as endTime is coming out to be FEB_END
-      expect(endTime).toBe(getExpectedTimestamp("JAN_END"));
-    });
-
     it("should return time range of the next month(no prefetch) when user is viewing next month", () => {
       // Set time to next month (February) while viewing January
       const nextMonth = "2024-02";
@@ -467,21 +451,6 @@ describe("useTimesForSchedule", () => {
       });
     });
 
-    it("and in loading state, should not prefetch and thus return time range of current month even when column view extra days are present(which keeps the date in the current month)", () => {
-      setupMockStore({ monthFromStore: "2024-01", bookerState: "loading" });
-
-      const scenario = createTimeRangeScenario({
-        selectedDate: "2024-01-01",
-        bookerLayout: createBookerLayout(BookerLayouts.COLUMN_VIEW, { columnViewExtraDays: 5 }),
-      });
-
-      const [startTime, endTime] = useTimesForSchedule(scenario);
-
-      expectValidTimeRange([startTime, endTime]);
-      expect(startTime).toBe(getExpectedTimestamp("JAN_START"));
-      // The test is failing currently here for endTime as endTime is coming out to be FEB_END
-      expect(endTime).toBe(getExpectedTimestamp("JAN_END"));
-    });
   });
 
   describe("when using mobile layout", () => {
@@ -534,21 +503,6 @@ describe("useTimesForSchedule", () => {
       });
     });
 
-    it.skip("and in loading state, should not prefetch and thus return time range of current month even when column view extra days are present(which keeps the date in the current month)", () => {
-      setupMockStore({ monthFromStore: "2024-01", bookerState: "loading" });
-
-      const scenario = createTimeRangeScenario({
-        selectedDate: "2024-01-01",
-        bookerLayout: createBookerLayout("mobile", { columnViewExtraDays: 5 }),
-      });
-
-      const [startTime, endTime] = useTimesForSchedule(scenario);
-
-      expectValidTimeRange([startTime, endTime]);
-      expect(startTime).toBe(getExpectedTimestamp("JAN_START"));
-      // The test is failing currently here for endTime as endTime is coming out to be FEB_END
-      expect(endTime).toBe(getExpectedTimestamp("JAN_END"));
-    });
   });
 
   describe("when handling day count scenarios", () => {

@@ -8,7 +8,7 @@
   "variant": "conferencing",
   "categories": ["conferencing"],
   "publisher": "Cal.com, Inc.",
-  "email": "support@cal.com",
+  "email": "support@example.com",
   "description": "Video meetings made for music.\rCreate your own virtual music classroom, easily.",
   "__createdUsingCli": true,
   "appData": {

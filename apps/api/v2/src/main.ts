@@ -118,5 +118,13 @@ export async function createNestApp(): Promise<
   // Custom query parser configuration for the underlying Express app
   app.set("query parser", (str: string) => qs.parse(str, { arrayLimit: 1000 }));
 
+  // Behind a reverse proxy the connection address is the proxy's. API_TRUST_PROXY is handed to
+  // express ("1" for one proxy hop, or a list of proxy addresses) so that request.ip, which the
+  // rate limiter uses, is the client's address.
+  const trustProxy = (process.env as Record<string, string | undefined>).API_TRUST_PROXY;
+  if (trustProxy) {
+    app.set("trust proxy", /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+  }
+
   return app;
 }

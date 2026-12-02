@@ -15,6 +15,10 @@ export class ApiAuthMockStrategy extends PassportStrategy(BaseStrategy, "api-aut
     super();
   }
 
+  // The strategy decides in authenticate(). Passport's separate verify step is not used; the base class
+  // only asks for the method to exist.
+  validate(): void {}
+
   async authenticate(request: ApiAuthGuardRequest) {
     try {
       const user = await this.usersRepository.findByEmailWithProfile(this.email);

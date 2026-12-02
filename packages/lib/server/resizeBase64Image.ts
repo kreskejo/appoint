@@ -1,8 +1,6 @@
-import jimp from "jimp";
+import { Jimp } from "jimp";
 
-export function isBase64Image(value: string): boolean {
-  return /^data:image\/(png|jpe?g);base64,/i.test(value);
-}
+import { assertDecodableImage, MAX_IMAGE_BYTES } from "./imageDimensions";
 
 export async function resizeBase64Image(
   base64OrUrl: string,
@@ -19,18 +17,27 @@ export async function resizeBase64Image(
   if (!mimetype) {
     throw new Error(`Could not distinguish mimetype`);
   }
+  // Base64 holds three bytes in four characters; refuse before allocating the decoded copy
+  if (base64OrUrl.length > Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 64) {
+    throw new Error(`Image is larger than ${MAX_IMAGE_BYTES} bytes`);
+  }
   const buffer = Buffer.from(base64OrUrl.replace(/^data:image\/\w+;base64,/, ""), "base64");
 
   const {
     // 96px is the height of the image on https://cal.com/peer
     maxSize = 96 * 4,
   } = opts ?? {};
-  const image = await jimp.read(buffer);
-  const currentSize = Math.max(image.getWidth(), image.getHeight());
-  if (currentSize > maxSize) {
-    image.resize(jimp.AUTO, maxSize);
+  if (mimetype !== "image/png" && mimetype !== "image/jpeg") {
+    throw new Error(`Unsupported image type ${mimetype}`);
   }
-  const newBuffer = await image.getBufferAsync(mimetype);
+  // Jimp decodes to RGBA on the main thread whatever size the header claims
+  assertDecodableImage(buffer);
+  const image = await Jimp.read(buffer);
+  const currentSize = Math.max(image.width, image.height);
+  if (currentSize > maxSize) {
+    image.resize({ h: maxSize });
+  }
+  const newBuffer = await image.getBuffer(mimetype);
 
   return `data:${mimetype};base64,${newBuffer.toString("base64")}`;
 }

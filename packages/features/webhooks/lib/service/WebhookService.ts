@@ -1,10 +1,12 @@
+import { safeFetch } from "@calcom/lib/ssrfSafeFetch";
+import { assertWebhookTargetAllowed } from "../assertWebhookTargetAllowed";
 import { createHmac } from "node:crypto";
-
+import process from "node:process";
 import { WebhookTriggerEvents } from "@calcom/prisma/enums";
-
-import type { WebhookSubscriber, WebhookDeliveryResult } from "../dto/types";
+import { WEBHOOK_REQUEST_TIMEOUT_MS } from "../constants";
+import type { WebhookDeliveryResult, WebhookSubscriber } from "../dto/types";
 import type { WebhookPayload } from "../factory/types";
-import type { ITasker, ILogger } from "../interface/infrastructure";
+import type { ILogger, ITasker } from "../interface/infrastructure";
 import type { IWebhookRepository, IWebhookService } from "../interface/services";
 
 export class WebhookService implements IWebhookService {
@@ -95,7 +97,9 @@ export class WebhookService implements IWebhookService {
       ? createHmac("sha256", subscriber.secret).update(body).digest("hex")
       : "no-secret-provided";
 
-    const response = await fetch(subscriberUrl, {
+    await assertWebhookTargetAllowed(subscriberUrl);
+
+    const response = await safeFetch(subscriberUrl, {
       method: "POST",
       headers: {
         "Content-Type": contentType,
@@ -104,6 +108,7 @@ export class WebhookService implements IWebhookService {
       },
       redirect: "manual",
       body,
+      signal: AbortSignal.timeout(WEBHOOK_REQUEST_TIMEOUT_MS),
     });
 
     const responseText = await response.text();

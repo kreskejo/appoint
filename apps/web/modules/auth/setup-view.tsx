@@ -8,7 +8,7 @@ import { APP_NAME } from "@calcom/lib/constants";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
 import type { inferSSRProps } from "@calcom/types/inferSSRProps";
 import { WizardForm } from "@calcom/ui/components/form";
-import type { WizardStep } from "@calcom/ui/components/form/wizard/WizardForm";
+import type { WizardStep } from "@calcom/ui/components/form";
 
 import { AdminUserContainer as AdminUser } from "@components/setup/AdminUser";
 

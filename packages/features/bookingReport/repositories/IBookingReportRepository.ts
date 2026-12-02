@@ -10,14 +10,6 @@ export interface CreateBookingReportInput {
   organizationId?: number | null;
 }
 
-export interface BookingReportSummary {
-  id: string;
-  reportedById: number | null;
-  reason: BookingReportReason;
-  description: string | null;
-  createdAt: Date;
-}
-
 export interface ListBookingReportsFilters {
   reason?: BookingReportReason[];
   cancelled?: boolean;

@@ -8,9 +8,10 @@ export const appDataSchema = eventTypeAppCardZod.merge(
       .string()
       .optional()
       .default("https://cdn.databuddy.cc/databuddy.js")
-      .or(z.undefined()),
-    DATABUDDY_API_URL: z.string().optional().default("https://basket.databuddy.cc").or(z.undefined()),
-    CLIENT_ID: z.string().default("").optional(),
+      .or(z.undefined())
+      .optional(),
+    DATABUDDY_API_URL: z.string().optional().default("https://basket.databuddy.cc").or(z.undefined()).optional(),
+    CLIENT_ID: z.string().optional(),
   })
 );
 

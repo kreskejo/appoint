@@ -9,6 +9,9 @@ import { getLyraAppKeys, LYRA_API_URL } from "../lib";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const state = decodeOAuthState(req);
+  if (!state) {
+    return res.status(401).json({ message: "Invalid OAuth state" });
+  }
 
   // Handle user denial or other OAuth errors gracefully
   if (req.query.error) {
@@ -63,7 +66,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   // Convert expires_in (seconds) to expiry_date (absolute ms timestamp)
-  // This follows Cal.diy's universal OAuth token schema
+  // This follows Appoint's universal OAuth token schema
   responseBody.expiry_date = Math.round(Date.now() + responseBody.expires_in * 1000);
   delete responseBody.expires_in;
 

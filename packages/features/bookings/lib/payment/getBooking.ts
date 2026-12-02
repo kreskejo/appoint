@@ -16,7 +16,7 @@ import { EventTypeMetaDataSchema } from "@calcom/prisma/zod-utils";
 import type { CalendarEvent } from "@calcom/types/Calendar";
 
 const getBookerBaseUrl = async (_orgSlug?: string | number | null): Promise<string> =>
-  process.env.NEXT_PUBLIC_WEBAPP_URL || "https://app.cal.com";
+  process.env.NEXT_PUBLIC_WEBAPP_URL || "http://localhost:3000";
 
 async function getEventType(id: number) {
   return prisma.eventType.findUnique({
@@ -175,7 +175,10 @@ export async function getBooking(bookingId: number) {
     type: booking?.eventType?.slug as string,
     title: booking.title,
     bookerUrl,
-    description: booking.description || undefined,
+    // booking.description is the booker's free text. Mails render `description` as HTML (it is the
+    // host's event description) and `additionalNotes` as plain text, so each goes where it belongs.
+    description: booking.eventType?.description || undefined,
+    additionalNotes: booking.description,
     startTime: booking.startTime.toISOString(),
     endTime: booking.endTime.toISOString(),
     customInputs: isPrismaObjOrUndefined(booking.customInputs),

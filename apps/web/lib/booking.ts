@@ -189,6 +189,10 @@ export const handleSeatsEventTypeOnBooking = async (
         },
       },
     });
+    // A seat of another booking gives no access to this one.
+    if (seatAttendee && bookingInfo.id !== undefined && seatAttendee.bookingId !== bookingInfo.id) {
+      seatAttendee = null;
+    }
   }
   if (seatAttendee) {
     const seatAttendeeData = seatAttendee.data as unknown as {
@@ -197,6 +201,21 @@ export const handleSeatsEventTypeOnBooking = async (
     };
     bookingInfo.description = seatAttendeeData.description ?? null;
     bookingInfo.responses = bookingResponsesDbSchema.parse(seatAttendeeData.responses ?? {});
+  }
+
+  // A seat reference is the only credential for viewing, rescheduling and cancelling a seat. The page only
+  // needs to know whether the visitor's own reference (still) belongs to this booking, so nobody is sent the
+  // references of the other seats.
+  if (bookingInfo.seatsReferences) {
+    const ownSeatBelongsToBooking =
+      !!seatAttendee &&
+      (bookingInfo.id === undefined || seatAttendee.bookingId === bookingInfo.id) &&
+      bookingInfo.seatsReferences.some((reference) => reference.referenceUid === seatAttendee?.referenceUid);
+    bookingInfo.seatsReferences = (
+      ownSeatBelongsToBooking && seatAttendee ? [{ referenceUid: seatAttendee.referenceUid }] : []
+    ) as typeof bookingInfo.seatsReferences;
+    // Data of a seat that belongs to another booking is not shown on this booking either.
+    if (seatAttendee && !ownSeatBelongsToBooking) seatAttendee = null;
   }
 
   if (!eventType.seatsShowAttendees && !isHost) {

@@ -34,7 +34,7 @@ import process from "node:process";
 import { appStoreMetadata } from "@calcom/app-store/appStoreMetaData";
 import { createWatchlistEntry } from "@calcom/features/watchlist/lib/testUtils";
 import { getTranslation } from "@calcom/i18n/server";
-import { WEBAPP_URL, WEBSITE_URL } from "@calcom/lib/constants";
+import { WEBAPP_URL } from "@calcom/lib/constants";
 import { ErrorCode } from "@calcom/lib/errorCodes";
 import type { HttpError } from "@calcom/lib/http-error";
 import logger from "@calcom/lib/logger";
@@ -62,7 +62,6 @@ import { test } from "@calcom/testing/lib/fixtures/fixtures";
 import type { CalendarEvent } from "@calcom/types/Calendar";
 import type { Request, Response } from "express";
 import type { NextApiRequest, NextApiResponse } from "next";
-import type Stripe from "stripe";
 import { describe, expect } from "vitest";
 import { handleConfirmation } from "../../handleConfirmation";
 import { getNewBookingHandler } from "./getNewBookingHandler";
@@ -106,7 +105,7 @@ describe("handleNewBooking", () => {
 
   describe("Fresh/New Booking:", () => {
     testWithAndWithoutOrg(
-      `should create a successful booking with Cal Video(Daily Video) if no explicit location is provided
+      `should create a successful booking with Appoint Video(Daily Video) if no explicit location is provided
           1. Should create a booking in the database
           2. Should send emails to the booker as well as organizer
           3. Should create a booking in the event's destination calendar
@@ -1289,7 +1288,7 @@ describe("handleNewBooking", () => {
       );
 
       test(
-        `should fallback to Cal Video when organizer's default conferencing app is Google Meet but destination calendar is NOT Google Calendar`,
+        `should fallback to Appoint Video when organizer's default conferencing app is Google Meet but destination calendar is NOT Google Calendar`,
         async ({ emails }) => {
           const handleNewBooking = getNewBookingHandler();
           const booker = getBooker({
@@ -1371,7 +1370,7 @@ describe("handleNewBooking", () => {
             bookingData: mockedBookingData,
           });
 
-          // Should fallback to Cal Video instead of Google Meet
+          // Should fallback to Appoint Video instead of Google Meet
           expect(createdBooking).toEqual(
             expect.objectContaining({
               location: BookingLocations.CalVideo,
@@ -1720,7 +1719,7 @@ describe("handleNewBooking", () => {
               await handleNewBooking({
                 bookingData: mockedBookingData,
               })
-          ).rejects.toThrowError("Invalid event length");
+          ).rejects.toThrow("Invalid event length");
         },
         timeout
       );
@@ -1895,7 +1894,7 @@ describe("handleNewBooking", () => {
       "Availability Check during booking",
       () => {
         test(
-          `should fail a booking if there is already a Cal.diy booking overlapping the time`,
+          `should fail a booking if there is already a Appoint booking overlapping the time`,
           async () => {
             const handleNewBooking = getNewBookingHandler();
 
@@ -1961,7 +1960,7 @@ describe("handleNewBooking", () => {
                 await handleNewBooking({
                   bookingData: mockBookingData,
                 })
-            ).rejects.toThrowError(ErrorCode.NoAvailableUsersFound);
+            ).rejects.toThrow(ErrorCode.NoAvailableUsersFound);
           },
           timeout
         );
@@ -2046,7 +2045,7 @@ describe("handleNewBooking", () => {
                 await handleNewBooking({
                   bookingData: mockBookingData,
                 })
-            ).rejects.toThrowError(ErrorCode.NoAvailableUsersFound);
+            ).rejects.toThrow(ErrorCode.NoAvailableUsersFound);
           },
           timeout
         );
@@ -2210,7 +2209,7 @@ describe("handleNewBooking", () => {
                   await handleNewBooking({
                     bookingData: mockBookingData,
                   })
-              ).rejects.toThrowError(ErrorCode.NoAvailableUsersFound);
+              ).rejects.toThrow(ErrorCode.NoAvailableUsersFound);
             },
             timeout
           );
@@ -2970,7 +2969,7 @@ describe("handleNewBooking", () => {
 
     // FIXME: We shouldn't throw error here, the behaviour should be fixed.
     test(
-      `if booking with Cal Video(Daily Video) fails, booking creation fails with uncaught error`,
+      `if booking with Appoint Video(Daily Video) fails, booking creation fails with uncaught error`,
       async () => {
         const handleNewBooking = getNewBookingHandler();
         const booker = getBooker({
@@ -3586,7 +3585,7 @@ describe("handleNewBooking", () => {
               await handleNewBooking({
                 bookingData: mockBookingData,
               })
-          ).rejects.toThrowError(ErrorCode.NoAvailableUsersFound);
+          ).rejects.toThrow(ErrorCode.NoAvailableUsersFound);
         },
         timeout
       );
@@ -3681,8 +3680,10 @@ describe("handleNewBooking", () => {
           expect(firstBookingInDb?.payment).toHaveLength(1);
           expect(firstBookingInDb?.paid).toBe(false);
 
+          // The existing booking is only handed back to a caller who proved it is theirs (here: its organizer).
           const secondBooking = await handleNewBooking({
             bookingData: mockBookingData,
+            userId: organizer.id,
           });
 
           expect(secondBooking.uid).toBe(firstBooking.uid);
@@ -3763,9 +3764,19 @@ describe("handleNewBooking", () => {
         bookingData: mockBookingData,
       });
 
+      // An anonymous caller only knows the e-mail and the slot: no existing booking for them.
+      await expect(handleNewBooking({ bookingData: mockBookingData })).rejects.toThrow(
+        "already_signed_up_for_this_booking_error"
+      );
+
       const secondResponse = await handleNewBooking({
         bookingData: mockBookingData,
+        userId: organizer.id,
       });
+      expect(secondResponse.oneTimePassword).toBeNull();
+      expect(Object.keys(secondResponse.user ?? {}).sort()).toEqual(
+        ["email", "isPlatformManaged", "name", "timeZone", "username", "uuid"].sort()
+      );
 
       expect(secondResponse.id).toEqual(response.id);
     });
@@ -3824,6 +3835,7 @@ describe("handleNewBooking", () => {
 
       const secondResponse = await handleNewBooking({
         bookingData: mockBookingData,
+        userId: organizer.id,
       });
 
       expect(secondResponse.id).toEqual(response.id);
@@ -3883,7 +3895,7 @@ describe("handleNewBooking", () => {
           await handleNewBooking({
             bookingData: mockBookingData,
           })
-      ).rejects.toThrowError("eventTypeUser.notFound");
+      ).rejects.toThrow("eventTypeUser.notFound");
     });
 
     test("username is critical in watchlist", async () => {
@@ -3944,7 +3956,7 @@ describe("handleNewBooking", () => {
           await handleNewBooking({
             bookingData: mockBookingData,
           })
-      ).rejects.toThrowError("eventTypeUser.notFound");
+      ).rejects.toThrow("eventTypeUser.notFound");
     });
 
     test("domain is critical in watchlist", async () => {
@@ -4005,7 +4017,7 @@ describe("handleNewBooking", () => {
           await handleNewBooking({
             bookingData: mockBookingData,
           })
-      ).rejects.toThrowError("eventTypeUser.notFound");
+      ).rejects.toThrow("eventTypeUser.notFound");
     });
 
     test("domain is critical in watchlist", async () => {
@@ -4066,7 +4078,7 @@ describe("handleNewBooking", () => {
           await handleNewBooking({
             bookingData: mockBookingData,
           })
-      ).rejects.toThrowError("eventTypeUser.notFound");
+      ).rejects.toThrow("eventTypeUser.notFound");
     });
   });
 

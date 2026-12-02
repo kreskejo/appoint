@@ -88,17 +88,3 @@ export const ControlComponent = <
   );
 };
 
-// We need to override this component if we need a icon - we can't simpily override styles
-type IconLeadingProps = {
-  icon: React.ReactNode;
-  children?: React.ReactNode;
-} & React.ComponentProps<typeof reactSelectComponents.Control>;
-
-export const IconLeading = ({ icon, children, ...props }: IconLeadingProps) => {
-  return (
-    <reactSelectComponents.Control {...props}>
-      {icon}
-      {children}
-    </reactSelectComponents.Control>
-  );
-};

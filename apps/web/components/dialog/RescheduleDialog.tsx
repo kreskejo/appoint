@@ -28,9 +28,9 @@ export const RescheduleDialog = (props: IRescheduleDialog) => {
       setIsOpenDialog(false);
       await utils.viewer.bookings.invalidate();
     },
-    onError() {
-      showToast(t("unexpected_error_try_again"), "error");
-      // @TODO: notify sentry
+    onError(error) {
+      const pending = error.message === "reschedule_request_delivery_pending";
+      showToast(t(pending ? "reschedule_request_delivery_pending" : "unexpected_error_try_again"), "error");
     },
   });
 

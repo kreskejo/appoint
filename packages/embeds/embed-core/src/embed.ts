@@ -11,6 +11,7 @@ import { FloatingButton } from "./FloatingButton/FloatingButton";
 import { Inline } from "./Inline/inline";
 import { getScrollableAncestor } from "./lib/domUtils";
 import { getScrollByDistanceHandler } from "./lib/eventHandlers/scrollByDistanceEventHandler";
+import { getHttpOrigin, isExpectedMessageOrigin } from "./lib/origin";
 import {
   buildConfigWithPrerenderRelatedFields,
   fromEntriesWithDuplicateKeys,
@@ -23,7 +24,13 @@ import { ModalBox } from "./ModalBox/ModalBox";
 import type { EventData, EventDataMap } from "./sdk-action-manager";
 import { SdkActionManager } from "./sdk-action-manager";
 import tailwindCss from "./tailwindCss";
-import type { EmbedPageType, ModalPrerenderOptions, PrefillAndIframeAttrsConfig, UiConfig } from "./types";
+import type {
+  EmbedPageType,
+  ModalPrerenderOptions,
+  PrefillAndIframeAttrsConfig,
+  PrefillValue,
+  UiConfig,
+} from "./types";
 import { getMaxHeightForModal } from "./ui-utils";
 
 // Exporting for consumption by @calcom/embed-core user
@@ -241,6 +248,13 @@ export class Cal {
   isPrerendering?: boolean;
 
   static actionsManagers: Record<Namespace, SdkActionManager>;
+  // All instances per namespace, so that a postMessage can be tied to the iframe of the instance it claims to be for
+  static instancesByNamespace: Record<Namespace, Cal[]>;
+  // Origin the iframe of this instance was pointed to. Messages from the iframe are only accepted from there
+  iframeOrigin: string | null = null;
+  // Origin the iframe actually answered from (differs from iframeOrigin only after an http -> https upgrade)
+  iframeMessageOrigin: string | null = null;
+  reportedUnexpectedOrigin: string | null = null;
   // Store calLink separately and not rely on deriving it from iframe.src, because we could load different URL in iframe(derived from calLink e.g. calLink=Router -> redirects to eventBookingUrl and then we load that URL in iframe)
   calLink: string | null = null;
   embedConfig: PrefillAndIframeAttrsConfig | null = null;
@@ -346,7 +360,17 @@ export class Cal {
       "https://app.cal.com"
     );
 
+    // The origin becomes the start of iframe.src. Anything but an http(s) URL (e.g. `javascript:...//`) would
+    // run in the embedding page instead of loading a booking page.
+    const iframeOrigin = getHttpOrigin(originToUse);
+    if (!iframeOrigin) {
+      throw new Error("Invalid `calOrigin`/`origin`. It must be an http(s) URL");
+    }
+
     const urlInstance = new URL(`${originToUse}/${calLink}`);
+    if (urlInstance.origin !== iframeOrigin) {
+      throw new Error("`calLink` must not change the origin of the booking page");
+    }
     if (!urlInstance.pathname.endsWith("embed")) {
       // TODO: Make a list of patterns that are embeddable. All except that should be allowed with a warning that "The page isn't optimized for embedding"
       urlInstance.pathname = `${urlInstance.pathname}/embed`;
@@ -381,8 +405,33 @@ export class Cal {
       urlInstance.searchParams.append("__cal.reloadTs", Date.now().toString());
     }
 
+    this.iframeOrigin = iframeOrigin;
+    this.iframeMessageOrigin = null;
     iframe.src = urlInstance.toString();
     return iframe;
+  }
+
+  /**
+   * Tells if a `message` event was sent by the booking page inside the iframe this instance created.
+   * Any other window that has a handle to the embedding page (its opener, a page framing it, another
+   * frame) can post messages too, so both the sending window and its origin are checked.
+   */
+  isMessageFromOwnIframe(e: Pick<MessageEvent, "source" | "origin">) {
+    const iframeWindow = this.iframe?.contentWindow;
+    if (!iframeWindow || e.source !== iframeWindow) {
+      return false;
+    }
+    if (!isExpectedMessageOrigin({ actualOrigin: e.origin, expectedOrigin: this.iframeOrigin })) {
+      if (this.reportedUnexpectedOrigin === e.origin) {
+        return false;
+      }
+      this.reportedUnexpectedOrigin = e.origin;
+      error(
+        `Appoint Embed: Ignoring a message from the embed iframe because it was sent by "${e.origin}" and not by "${this.iframeOrigin}". If the booking pages are served from another origin, set it as \`origin\` in Cal("init").`
+      );
+      return false;
+    }
+    return true;
   }
 
   /**
@@ -402,12 +451,13 @@ export class Cal {
     if (!this.iframe) {
       throw new Error("iframe doesn't exist. `createIframe` must be called before `doInIframe`");
     }
-    if (this.iframe.contentWindow) {
-      // TODO: Ensure that targetOrigin is as defined by user(and not *). Generally it would be cal.com but in case of self hosting it can be anything.
-      // Maybe we can derive targetOrigin from __config.origin
+    // Instructions carry the UI config and prefill data. They go to the origin the booking page answered
+    // from (or was loaded from), never to whatever document happens to be in the iframe.
+    const targetOrigin = this.iframeMessageOrigin || this.iframeOrigin;
+    if (this.iframe.contentWindow && targetOrigin) {
       this.iframe.contentWindow.postMessage(
         { originator: "CAL", method: doInIframeArg.method, arg: doInIframeArg.arg },
-        "*"
+        targetOrigin
       );
     }
   }
@@ -435,6 +485,10 @@ export class Cal {
 
     Cal.actionsManagers = Cal.actionsManagers || {};
     Cal.actionsManagers[namespace] = this.actionManager;
+
+    // Null prototype: the namespace of an incoming message is attacker-chosen ("__proto__", "constructor")
+    Cal.instancesByNamespace = Cal.instancesByNamespace || Object.create(null);
+    (Cal.instancesByNamespace[namespace] = Cal.instancesByNamespace[namespace] || []).push(this);
 
     this.processQueue(q);
 
@@ -557,13 +611,13 @@ export class Cal {
 
     const searchParams = new URLSearchParams();
     for (const [key, value] of Object.entries(mergedQueryParams)) {
-      if (value === undefined) {
+      if (value === undefined || value === null) {
         continue;
       }
       if (value instanceof Array) {
-        value.forEach((val) => searchParams.append(key, val));
-      } else {
-        searchParams.set(key, value as string);
+        value.forEach((val) => searchParams.append(key, String(val)));
+      } else if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+        searchParams.set(key, String(value));
       }
     }
 
@@ -697,10 +751,14 @@ export class Cal {
         if (embedConfig1Value instanceof Array && embedConfig2Value instanceof Array) {
           return (
             embedConfig1Value.length === embedConfig2Value.length &&
-            embedConfig1Value.every((value: string) => embedConfig2Value.includes(value))
+            embedConfig1Value.every((value: PrefillValue) => embedConfig2Value.includes(value))
           );
         }
-        if (typeof embedConfig1Value === "string") {
+        if (
+          typeof embedConfig1Value === "string" ||
+          typeof embedConfig1Value === "number" ||
+          typeof embedConfig1Value === "boolean"
+        ) {
           return embedConfig1Value === embedConfig2Value;
         }
         return true;
@@ -881,7 +939,13 @@ class CalApi {
 
     const { calOrigin, origin, ...restConfig } = config;
 
-    this.cal.__config.calOrigin = calOrigin || origin || this.cal.__config.calOrigin;
+    const requestedOrigin = calOrigin || origin;
+    if (requestedOrigin && !getHttpOrigin(requestedOrigin)) {
+      // Keep the default origin. The value would otherwise become the start of iframe.src
+      error("Appoint Embed: Ignoring `origin`/`calOrigin` in init because it is not an http(s) URL");
+    } else {
+      this.cal.__config.calOrigin = requestedOrigin || this.cal.__config.calOrigin;
+    }
 
     this.cal.__config = { ...this.cal.__config, ...restConfig };
   }
@@ -1165,6 +1229,12 @@ class CalApi {
     const existingModalEl = document.querySelector(`cal-modal-box[uid="${uid}"]`);
     // isConnectionPossible
     if (!!existingModalEl && !!this.cal.iframe) {
+      if (
+        existingModalEl instanceof ModalBox &&
+        enrichedConfig.theme !== stateData.previousEmbedConfig?.theme
+      ) {
+        existingModalEl.setTheme(getConfigProp(enrichedConfig, "theme"));
+      }
       log(`Trying to reuse modal ${uid}`);
       const lastLoadedUrlObject = this.cal.getLastLoadedLinkInframe();
       const lastLoadedPathIsRouter = lastLoadedUrlObject?.pathname?.includes("/router");
@@ -1504,6 +1574,9 @@ class CalApi {
       },
     });
 
+    if (uiConfig.theme !== undefined && this.cal.modalBox instanceof ModalBox) {
+      this.cal.modalBox.setTheme(uiConfig.theme);
+    }
     this.cal.doInIframe({ method: "ui", arg: uiConfig });
   }
 }
@@ -1568,21 +1641,30 @@ for (const [ns, api] of Object.entries(globalCal.ns)) {
  */
 window.addEventListener("message", (e) => {
   const detail = e.data;
+  if (!detail || typeof detail !== "object" || typeof detail.fullType !== "string") {
+    return;
+  }
   const fullType = detail.fullType;
   const parsedAction = SdkActionManager.parseAction(fullType);
   if (!parsedAction) {
     return;
   }
 
-  const actionManager = Cal.actionsManagers[parsedAction.ns];
+  // Only the booking page inside the iframe that an instance of this namespace created may fire events.
+  // Without this any window with a handle to this page could fake e.g. `bookingSuccessfulV2` or `linkFailed`.
+  const instance = (Cal.instancesByNamespace?.[parsedAction.ns] ?? []).find((cal) =>
+    cal.isMessageFromOwnIframe(e)
+  );
+  if (!instance) {
+    return;
+  }
+  instance.iframeMessageOrigin = e.origin;
+
   globalCal.__logQueue = globalCal.__logQueue || [];
   globalCal.__logQueue.push({ ...parsedAction, data: detail.data });
 
-  if (!actionManager) {
-    throw new Error(`Unhandled Action ${parsedAction}`);
-  }
   // @ts-expect-error
-  actionManager.fire(parsedAction.type, detail.data);
+  instance.actionManager.fire(parsedAction.type, detail.data);
 });
 
 document.addEventListener("click", (e) => {
@@ -1672,7 +1754,12 @@ function getEmbedApiFn(ns: string) {
 function preloadAssetsForCalLink({ config, calLink }: { config: CalConfig; calLink: string }) {
   const iframe = document.body.appendChild(document.createElement("iframe"));
 
+  const preloadOrigin = getHttpOrigin(config.calOrigin);
   const urlInstance = new URL(`${config.calOrigin}/${calLink}`);
+  if (!preloadOrigin || urlInstance.origin !== preloadOrigin) {
+    iframe.remove();
+    throw new Error("Invalid `calOrigin`/`origin`. It must be an http(s) URL");
+  }
   urlInstance.searchParams.set("preload", "true");
   iframe.src = urlInstance.toString();
   iframe.style.width = "0";

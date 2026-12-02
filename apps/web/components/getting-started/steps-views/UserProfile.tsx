@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import posthog from "posthog-js";
 
+import { getSafeSignupRedirectUrl } from "@lib/signup/getSafeSignupRedirectUrl";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
 import { md } from "@calcom/lib/markdownIt";
 import turndown from "@calcom/lib/turndownService";
@@ -69,7 +70,8 @@ const UserProfile = ({ user }: UserProfileProps) => {
       posthog.capture("onboarding_completed");
 
       await utils.viewer.me.get.refetch();
-      const redirectUrl = localStorage.getItem("onBoardingRedirect");
+      // Stored at signup from the `redirect` query parameter; only follow it if it stays on this instance
+      const redirectUrl = getSafeSignupRedirectUrl(localStorage.getItem("onBoardingRedirect"));
       localStorage.removeItem("onBoardingRedirect");
       redirectUrl ? router.push(redirectUrl) : router.push("/");
     },

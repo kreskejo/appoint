@@ -27,6 +27,8 @@ describe("scheduleNoShowTriggers Integration", () => {
   const testBookingId = 123456;
 
   beforeAll(async () => {
+    // A run that was cut short leaves its rows behind, and they would collide with the fixed ids here.
+    await removeOwnRows();
     testUser = await prisma.user.create({
       data: {
         email: "test-user-no-show@example.com",
@@ -61,42 +63,28 @@ describe("scheduleNoShowTriggers Integration", () => {
     ]);
   });
 
-  afterAll(async () => {
+  // Removes what this file creates, and nothing else: the database may hold tasks of other tests.
+  async function removeOwnRows() {
     await prisma.task.deleteMany({
       where: {
-        OR: [{ type: "triggerHostNoShowWebhook" }, { type: "triggerGuestNoShowWebhook" }],
+        type: { in: ["triggerHostNoShowWebhook", "triggerGuestNoShowWebhook"] },
+        OR: [...testBookingIds, testBookingId].map((id) => ({ payload: { contains: `"bookingId":${id}` } })),
       },
     });
+    await prisma.webhook.deleteMany({ where: { id: { in: ["test-host-webhook-id", "test-guest-webhook-id"] } } });
+    await prisma.booking.deleteMany({ where: { id: testBookingId } });
+    await prisma.eventType.deleteMany({ where: { id: testEventTypeId } });
+    await prisma.user.deleteMany({ where: { email: "test-user-no-show@example.com" } });
+  }
 
-    await prisma.webhook.deleteMany({
-      where: {
-        userId: testUser.id,
-      },
-    });
-
-    await prisma.booking.deleteMany({
-      where: {
-        id: testBookingId,
-      },
-    });
-
-    await prisma.user.deleteMany({
-      where: {
-        id: testUser.id,
-      },
-    });
-
-    await prisma.eventType.deleteMany({
-      where: {
-        id: testEventTypeId,
-      },
-    });
-  });
+  afterAll(removeOwnRows);
 
   test("scheduling a webhook creates the correct Tasker jobs for no-show webhooks", async () => {
     const currentDate = new Date("2023-01-01T10:00:00.000Z");
     const bookingData: Partial<Booking> & { startTime: Date; id: number; location: string } = {
       id: testBookingIds[0],
+      // Every booking has a uid, and the tasks are unique per booking uid and webhook.
+      uid: "test-uid-no-show-first",
       startTime: currentDate,
       endTime: new Date("2023-01-01T10:30:00.000Z"),
       location: DailyLocationType,
@@ -112,6 +100,9 @@ describe("scheduleNoShowTriggers Integration", () => {
     const createdTasks = await prisma.task.findMany({
       where: {
         OR: [{ type: "triggerHostNoShowWebhook" }, { type: "triggerGuestNoShowWebhook" }],
+        payload: {
+          contains: bookingData.id.toString(),
+        },
       },
     });
 
@@ -128,6 +119,7 @@ describe("scheduleNoShowTriggers Integration", () => {
     const currentDate = new Date("2023-01-01T11:00:00.000Z");
     const bookingData: Partial<Booking> & { startTime: Date; id: number; location: string } = {
       id: testBookingIds[1],
+      uid: "test-uid-no-show-second",
       startTime: currentDate,
       endTime: new Date("2023-01-01T11:30:00.000Z"),
       location: DailyLocationType,

@@ -5,10 +5,9 @@ import { WebhookService } from "@calcom/features/webhooks/lib/WebhookService";
 import { HttpError } from "@calcom/lib/http-error";
 import logger from "@calcom/lib/logger";
 import { getTranslation } from "@calcom/i18n/server";
-import { getTimeFormatStringFromUserTimeFormat } from "@calcom/lib/timeFormat";
 import { prisma } from "@calcom/prisma";
-import { WebhookTriggerEvents } from "@calcom/prisma/enums";
-import { bookingMetadataSchema, type PlatformClientParams } from "@calcom/prisma/zod-utils";
+import { BookingStatus, WebhookTriggerEvents } from "@calcom/prisma/enums";
+import { type PlatformClientParams } from "@calcom/prisma/zod-utils";
 import type { TFunction } from "i18next";
 import { z } from "zod";
 
@@ -217,6 +216,13 @@ const handleMarkNoShow = async ({
     }
 
     if (noShowHost !== undefined) {
+      if (userId) {
+        // A signed-in caller needs access to the booking, exactly as for marking attendees.
+        await assertCanAccessBooking(bookingUid, userId);
+      } else {
+        // The public link (sent to attendees) only works for a confirmed meeting that has begun.
+        assertHostNoShowCanBeReported(booking);
+      }
       await bookingRepository.updateNoShowHost({ bookingUid, noShowHost });
       responsePayload.setNoShowHost(noShowHost);
       responsePayload.setMessage(t("booking_no_show_updated"));
@@ -270,6 +276,18 @@ const getWebhooksService = async ({ platformClientId, booking }: GetWebhooksServ
   });
 
   return { webhooks, bookingId: booking?.id };
+};
+
+const assertHostNoShowCanBeReported = (booking: { status: BookingStatus; startTime: Date }) => {
+  if (booking.status !== BookingStatus.ACCEPTED) {
+    throw new HttpError({ statusCode: 403, message: "Only a confirmed booking can be marked as no-show." });
+  }
+  if (new Date() < new Date(booking.startTime)) {
+    throw new HttpError({
+      statusCode: 403,
+      message: "Cannot mark no-show before the meeting has started.",
+    });
+  }
 };
 
 const assertCanAccessBooking = async (bookingUid: string, userId?: number) => {

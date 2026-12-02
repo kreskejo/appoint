@@ -76,7 +76,7 @@ test.describe("Booking limits", () => {
     const limitUnit = intervalLimitKeyToUnit(limitKey);
 
     // test one limit at a time
-    test.fixme(`Per ${limitUnit}`, async ({ page, users }) => {
+    test(`Per ${limitUnit}`, async ({ page, users }) => {
       const slug = `booking-limit-${limitUnit}`;
       const singleLimit = { [limitKey]: bookingLimit };
 
@@ -112,9 +112,7 @@ test.describe("Booking limits", () => {
           slotUrl = page.url();
 
           await expect(page.getByTestId("success-page")).toBeVisible();
-          latestRescheduleUrl = await page
-            .locator('span[data-testid="reschedule-link"] > a')
-            .getAttribute("href");
+          latestRescheduleUrl = await page.locator('a[data-testid="reschedule-link"]').getAttribute("href");
 
           await page.goto(monthUrl);
         }
@@ -146,8 +144,20 @@ test.describe("Booking limits", () => {
         await expectSlotNotAllowedToBook(page);
       });
 
+      // Checked before the reschedule step: that step removes one of the bookings again, and with it the
+      // yearly limit would no longer be reached.
+      await test.step(`month after booking`, async () => {
+        await page.goto(getLastEventUrlWithMonth(user, firstMondayInBookingMonth.add(1, "month")));
+
+        // finish rendering days before counting
+        await expect(page.getByTestId("day").nth(0)).toBeVisible({ timeout: 10_000 });
+
+        // the month after we made bookings should have availability unless we hit a yearly limit
+        await expect((await availableDays.count()) === 0).toBe(limitUnit === "year");
+      });
+
       await test.step("but can reschedule", async () => {
-        const bookingId = latestRescheduleUrl?.split("/").pop();
+        const bookingId = latestRescheduleUrl?.split("?")[0].split("/").pop();
         const rescheduledBooking = await prisma.booking.findFirstOrThrow({ where: { uid: bookingId } });
 
         const year = rescheduledBooking.startTime.getFullYear();
@@ -192,16 +202,6 @@ test.describe("Booking limits", () => {
             },
           },
         });
-      });
-
-      await test.step(`month after booking`, async () => {
-        await page.goto(getLastEventUrlWithMonth(user, firstMondayInBookingMonth.add(1, "month")));
-
-        // finish rendering days before counting
-        await expect(page.getByTestId("day").nth(0)).toBeVisible({ timeout: 10_000 });
-
-        // the month after we made bookings should have availability unless we hit a yearly limit
-        await expect((await availableDays.count()) === 0).toBe(limitUnit === "year");
       });
     });
   });

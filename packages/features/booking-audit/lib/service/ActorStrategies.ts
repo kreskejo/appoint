@@ -1,3 +1,4 @@
+import { productName as APP_NAME } from "@calcom/i18n/brand";
 import type { AuditActorType } from "../repository/IAuditActorRepository";
 import type { BookingAuditWithActor } from "../repository/IBookingAuditRepository";
 import { getAppNameFromSlug } from "../getAppNameFromSlug";
@@ -74,7 +75,7 @@ export const ACTOR_STRATEGIES: Record<AuditActorType, ActorStrategy> = {
   },
   SYSTEM: {
     getRequirements: () => ({}),
-    enrich: () => ({ displayName: "Cal.diy", displayEmail: null, displayAvatar: null }),
+    enrich: () => ({ displayName: APP_NAME, displayEmail: null, displayAvatar: null }),
   },
   GUEST: {
     getRequirements: () => ({}),

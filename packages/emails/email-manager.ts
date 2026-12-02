@@ -1,6 +1,3 @@
-import { default as cloneDeep } from "lodash/cloneDeep";
-import type { z } from "zod";
-
 import dayjs from "@calcom/dayjs";
 import type BaseEmail from "@calcom/emails/templates/_base-email";
 import type { EventNameObjectType } from "@calcom/features/eventtypes/lib/eventNaming";
@@ -9,10 +6,10 @@ import { formatCalEvent } from "@calcom/lib/formatCalendarEvent";
 import logger from "@calcom/lib/logger";
 import { safeStringify } from "@calcom/lib/safeStringify";
 import { withReporting } from "@calcom/lib/sentryWrapper";
-import { prisma } from "@calcom/prisma";
 import type { EventTypeMetaDataSchema } from "@calcom/prisma/zod-utils";
 import type { CalendarEvent, Person } from "@calcom/types/Calendar";
-
+import { default as cloneDeep } from "lodash/cloneDeep";
+import type { z } from "zod";
 import AwaitingPaymentSMS from "../sms/attendee/awaiting-payment-sms";
 import CancelledSeatSMS from "../sms/attendee/cancelled-seat-sms";
 import EventCancelledSMS from "../sms/attendee/event-cancelled-sms";
@@ -84,6 +81,9 @@ const _sendScheduledEmailsAndSMS = async (
   eventTypeMetadata?: EventTypeMetadata
 ) => {
   const formattedCalEvent = formatCalEvent(calEvent);
+  // getEventName falls back to the default "X between A and B" template when no custom event name
+  // is configured, so a truthy eventName is what distinguishes a custom title from the default one.
+  formattedCalEvent.hasCustomEventName = Boolean(eventNameObject?.eventName);
   const emailsToSend: Promise<unknown>[] = [];
   const organizationSettings = await fetchOrganizationEmailSettings(calEvent.organizationId);
 
@@ -147,6 +147,7 @@ export const sendReassignedScheduledEmailsAndSMS = async ({
 }) => {
   if (eventTypeDisableHostEmail(eventTypeMetadata)) return;
   const formattedCalEvent = formatCalEvent(calEvent);
+  // hasCustomEventName is intentionally not set here, so the reassignment subject keeps the default template — out of scope for #29658.
   const emailsAndSMSToSend: Promise<unknown>[] = [];
   const eventScheduledSMS = new EventSuccessfullyScheduledSMS(calEvent);
 
@@ -604,14 +605,30 @@ export const sendAwaitingPaymentEmailAndSMS = async (
 export const sendRequestRescheduleEmailAndSMS = async (
   calEvent: CalendarEvent,
   metadata: { rescheduleLink: string },
-  eventTypeMetadata?: EventTypeMetadata
+  eventTypeMetadata?: EventTypeMetadata,
+  checkpoint?: (key: string, deliver: () => Promise<unknown>) => Promise<void>,
+  teamHosts: (Person & { id: number })[] = []
 ) => {
-  const emailsToSend: Promise<unknown>[] = [];
   const calendarEvent = formatCalEvent(calEvent);
   const organizationSettings = await fetchOrganizationEmailSettings(calEvent.organizationId);
-
+  const emails: { key: string; send: () => Promise<unknown> }[] = [];
   if (!eventTypeDisableHostEmail(eventTypeMetadata)) {
-    emailsToSend.push(sendEmail(() => new OrganizerRequestedToRescheduleEmail(calendarEvent, metadata)));
+    emails.push({
+      key: "organizer-email",
+      send: () =>
+        new OrganizerRequestedToRescheduleEmail(calendarEvent, metadata).sendEmail({
+          throwOnError: !!checkpoint,
+        }),
+    });
+    for (const host of teamHosts) {
+      emails.push({
+        key: `team-host-email-${host.id}`,
+        send: () =>
+          new OrganizerRequestedToRescheduleEmail(calendarEvent, metadata, host).sendEmail({
+            throwOnError: !!checkpoint,
+          }),
+      });
+    }
   }
   if (
     !shouldSkipAttendeeEmailWithSettings(
@@ -620,12 +637,24 @@ export const sendRequestRescheduleEmailAndSMS = async (
       EmailType.RESCHEDULE_REQUEST
     )
   ) {
-    emailsToSend.push(sendEmail(() => new AttendeeWasRequestedToRescheduleEmail(calendarEvent, metadata)));
+    emails.push({
+      key: "attendee-email",
+      send: () =>
+        new AttendeeWasRequestedToRescheduleEmail(calendarEvent, metadata).sendEmail({
+          throwOnError: !!checkpoint,
+        }),
+    });
   }
-
-  await Promise.all(emailsToSend);
-  const eventRequestToReschedule = new EventRequestToRescheduleSMS(calendarEvent);
-  await eventRequestToReschedule.sendSMSToAttendees();
+  const sms = new EventRequestToRescheduleSMS(calendarEvent);
+  if (!checkpoint) {
+    await Promise.all(emails.map(({ send }) => send()));
+    return sms.sendSMSToAttendees();
+  }
+  for (const { key, send } of emails) await checkpoint(key, send);
+  for (const [index, attendee] of calendarEvent.attendees.entries()) {
+    if (attendee.phoneNumber)
+      await checkpoint(`sms-${attendee.id ?? index}`, () => sms.sendSMSToAttendee(attendee));
+  }
 };
 
 export const sendLocationChangeEmailsAndSMS = async (

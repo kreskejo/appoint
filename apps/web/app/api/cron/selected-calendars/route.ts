@@ -21,13 +21,14 @@ import type { CredentialForCalendarServiceWithEmail } from "@calcom/types/Creden
 import type { Ensure } from "@calcom/types/utils";
 
 import { defaultResponderForAppDir } from "../../defaultResponderForAppDir";
+import { isAuthorizedCronRequest } from "@calcom/lib/cronAuth";
 
 const limitOnQueryingGoogleCalendar = 50;
 const log = logger.getSubLogger({ prefix: ["[api]", "[delegation]", "[selected-calendars/cron]"] });
 const validateRequest = (req: NextRequest) => {
   const url = new URL(req.url);
   const apiKey = req.headers.get("authorization") || url.searchParams.get("apiKey");
-  if (![process.env.CRON_API_KEY, `Bearer ${process.env.CRON_SECRET}`].includes(`${apiKey}`)) {
+  if (!isAuthorizedCronRequest(apiKey)) {
     throw new HttpError({ statusCode: 401, message: "Unauthorized" });
   }
 };

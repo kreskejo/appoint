@@ -8,14 +8,12 @@ test.describe.configure({ mode: "parallel" });
 
 // a test to logout requires both a successful login as logout, to prevent
 // a doubling of tests failing on logout & logout, we can group them.
-test.describe("user can login & logout successfully", async () => {
+test.describe("user can login & logout successfully", () => {
   test.afterEach(async ({ users }) => {
     await users.deleteAll();
   });
 
-  // TODO: This test is extremely flaky and has been failing a lot, blocking many PRs. Fix this.
-  // eslint-disable-next-line playwright/no-skipped-test
-  test.skip("login flow user & logout using dashboard", async ({ page, users }) => {
+  test("login flow user & logout using dashboard", async ({ page, users }) => {
     // log in trail user
     await test.step("Log in", async () => {
       const user = await users.create();
@@ -29,7 +27,8 @@ test.describe("user can login & logout successfully", async () => {
     //
     await test.step("Log out", async () => {
       const signOutLabel = (await localize("en"))("sign_out");
-      const userDropdownDisclose = async () => page.locator("[data-testid=user-dropdown-trigger]").click();
+      const userDropdownDisclose = async () =>
+        page.locator("[data-testid=user-dropdown-trigger-button]").first().click();
 
       // disclose and click the sign out button from the user dropdown
       await userDropdownDisclose();
@@ -57,7 +56,7 @@ test.describe("Login and logout tests", () => {
     await expect(page.locator(`[data-testid=login-form]`)).toBeVisible();
   });
 
-  test.describe("Login flow validations", async () => {
+  test.describe("Login flow validations", () => {
     test("Should warn when user does not exist", async ({ page }) => {
       const alertMessage = (await localize("en"))("incorrect_email_password");
 

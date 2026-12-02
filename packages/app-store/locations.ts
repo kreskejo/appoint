@@ -72,8 +72,6 @@ export type EventLocationTypeFromApp = Ensure<
 
 export type EventLocationType = DefaultEventLocationType | EventLocationTypeFromApp;
 
-export const CalVideoLocationType = DailyLocationType;
-
 /**
  * This isn't an actual location app type. It is a special value that informs to use the Organizer's default conferencing app during booking
  */
@@ -228,9 +226,6 @@ export type LocationObject = {
   >
 >;
 
-// integrations:jitsi | 919999999999 | Delhi | https://manual.meeting.link | Around Video
-export type BookingLocationValue = string;
-
 export const AppStoreLocationType: Record<string, string> = {};
 
 const locationsFromApps: EventLocationTypeFromApp[] = [];
@@ -283,8 +278,17 @@ export const getLocationFromApp = (locationType: string) =>
 export const getLocationByType = (locationType: string | undefined | null) =>
   locations.find((l) => l.type === locationType);
 
+/**
+ * Longest location value the app URL patterns are run against. The value may come from a booker, a stored
+ * booking or an event type; no meeting link is longer than this, and it keeps every pattern's work bounded.
+ */
+export const MAX_LOCATION_VALUE_LENGTH_FOR_URL_MATCHING = 2048;
+
 const getStaticLinkLocationByValue = (value: string | undefined | null) => {
   if (!value) {
+    return null;
+  }
+  if (value.length > MAX_LOCATION_VALUE_LENGTH_FOR_URL_MATCHING) {
     return null;
   }
   return locations.find((l) => {
@@ -552,7 +556,9 @@ export const locationsResolver = (t: TFunction) => {
               eventLocationType.linkType === "static" &&
               eventLocationType.urlRegExp
             ) {
-              const valid = z.string().regex(new RegExp(eventLocationType.urlRegExp)).safeParse(link).success;
+              const valid =
+                link.length <= MAX_LOCATION_VALUE_LENGTH_FOR_URL_MATCHING &&
+                z.string().regex(new RegExp(eventLocationType.urlRegExp)).safeParse(link).success;
 
               if (!valid) {
                 const sampleUrl = eventLocationType.organizerInputPlaceholder;
@@ -562,6 +568,7 @@ export const locationsResolver = (t: TFunction) => {
                   message: t("invalid_url_error_message", {
                     label: eventLocationType.label,
                     sampleUrl: sampleUrl ?? "https://cal.com",
+                    interpolation: { escapeValue: false },
                   }),
                 });
               }

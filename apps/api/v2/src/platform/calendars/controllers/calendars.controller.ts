@@ -1,3 +1,6 @@
+import { OAuthSessionBindingService } from "@/modules/oauth-session-binding/oauth-session-binding.service";
+import { openOAuthState } from "@/lib/oauth-state/oauth-state";
+import { safeCallbackRedirect } from "@/lib/safe-redirect/safe-redirect";
 import { CalendarsRepository } from "@/platform/calendars/calendars.repository";
 import { CreateIcsFeedInputDto } from "@/platform/calendars/input/create-ics.input";
 import { CreateIcsFeedOutputResponseDto } from "@/platform/calendars/input/create-ics.output";
@@ -43,7 +46,7 @@ import { plainToClass } from "class-transformer";
 import { Request } from "express";
 import { z } from "zod";
 
-import { APPS_READ } from "@calcom/platform-constants";
+import { APPS_READ, APPS_WRITE } from "@calcom/platform-constants";
 import {
   SUCCESS_STATUS,
   CALENDARS,
@@ -85,11 +88,13 @@ export class CalendarsController {
     private readonly googleCalendarService: GoogleCalendarService,
     private readonly appleCalendarService: AppleCalendarService,
     private readonly icsFeedService: IcsFeedService,
-    private readonly calendarsRepository: CalendarsRepository
+    private readonly calendarsRepository: CalendarsRepository,
+    private readonly oauthSessionBinding: OAuthSessionBindingService
   ) {}
 
   @Post("/ics-feed/save")
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_WRITE])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @ApiOperation({ summary: "Save an ICS feed" })
   async createIcsFeed(
@@ -101,20 +106,22 @@ export class CalendarsController {
   }
 
   @Get("/ics-feed/check")
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_READ])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @ApiOperation({ summary: "Check an ICS feed" })
   async checkIcsFeed(@GetUser("id") userId: number): Promise<ApiResponse> {
     return await this.icsFeedService.check(userId);
   }
 
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_READ])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @Get("/busy-times")
   @ApiOperation({
     summary: "Get busy times",
     description:
-      "Get busy times from a calendar. Example request URL is `https://api.cal.com/v2/calendars/busy-times?timeZone=Europe%2FMadrid&dateFrom=2024-12-18&dateTo=2024-12-18&calendarsToLoad[0][credentialId]=135&calendarsToLoad[0][externalId]=skrauciz%40gmail.com`. Note: loggedInUsersTz is deprecated, use timeZone instead.",
+      "Get busy times from a calendar. Example request URL is `https://api.appoint.example.com/v2/calendars/busy-times?timeZone=Europe%2FMadrid&dateFrom=2024-12-18&dateTo=2024-12-18&calendarsToLoad[0][credentialId]=135&calendarsToLoad[0][externalId]=skrauciz%40gmail.com`. Note: loggedInUsersTz is deprecated, use timeZone instead.",
   })
   async getBusyTimes(
     @Query() queryParams: CalendarBusyTimesInput,
@@ -143,7 +150,8 @@ export class CalendarsController {
   }
 
   @Get("/")
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_READ])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @ApiOperation({ summary: "Get all calendars" })
   async getCalendars(@GetUser("id") userId: number): Promise<ConnectedCalendarsOutput> {
@@ -160,7 +168,8 @@ export class CalendarsController {
     type: String,
     name: "calendar",
   })
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_WRITE])
   @ApiAuthGuardOnlyAllow(["API_KEY", "ACCESS_TOKEN", "THIRD_PARTY_ACCESS_TOKEN"])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @Get("/:calendar/connect")
@@ -202,41 +211,51 @@ export class CalendarsController {
   @Redirect(undefined, 301)
   @ApiOperation({ summary: "Save Google or Outlook calendar credentials" })
   async save(
-    @Query("state") state: string,
-    @Query("code") code: string,
+    @Req() req: Request,
     @Param("calendar") calendar: string
-  ): Promise<{ url: string }> {
-    let stateObj: CalendarState;
+  ): Promise<{ url: string; statusCode?: number }> {
+    // The browser first shows the web app which account is signed in; see OAuthSessionBindingService.
+    const bound = await this.oauthSessionBinding.bind(req);
+    if ("redirect" in bound) return { url: bound.redirect, statusCode: HttpStatus.FOUND };
+    const code = bound.query.code;
+    // The provider hands back the state this server sealed; anything else is refused here.
+    const state = openOAuthState(bound.query.state);
 
-    try {
-      // First try to parse as JSON
-      stateObj = JSON.parse(state) as CalendarState;
-    } catch {
-      // If JSON parsing fails, try URL params
-      const stateParams = new URLSearchParams(state);
+    // Every return address below comes from the `state` query parameter, which the caller controls.
+    const result = await (async (): Promise<{ url: string }> => {
+      let stateObj: CalendarState;
 
-      const parsedState = calendarStateSchema.parse({
-        accessToken: stateParams.get("accessToken"),
-        origin: stateParams.get("origin"),
-        redir: stateParams.get("redir") || undefined,
-        isDryRun: stateParams.get("isDryRun"),
-      });
+      try {
+        // First try to parse as JSON
+        stateObj = JSON.parse(state) as CalendarState;
+      } catch {
+        // If JSON parsing fails, try URL params
+        const stateParams = new URLSearchParams(state);
 
-      stateObj = parsedState;
-    }
+        const parsedState = calendarStateSchema.parse({
+          accessToken: stateParams.get("accessToken"),
+          origin: stateParams.get("origin"),
+          redir: stateParams.get("redir") || undefined,
+          isDryRun: stateParams.get("isDryRun"),
+        });
 
-    const { accessToken, origin, redir, isDryRun } = stateObj;
-    switch (calendar) {
-      case OFFICE_365_CALENDAR:
-        return await this.outlookService.save(code, accessToken, origin, redir ?? "", !!isDryRun);
-      case GOOGLE_CALENDAR:
-        return await this.googleCalendarService.save(code, accessToken, origin, redir ?? "", !!isDryRun);
-      default:
-        throw new BadRequestException(
-          "Invalid calendar type, available calendars are: ",
-          CALENDARS.join(", ")
-        );
-    }
+        stateObj = parsedState;
+      }
+
+      const { accessToken, origin, redir, isDryRun } = stateObj;
+      switch (calendar) {
+        case OFFICE_365_CALENDAR:
+          return await this.outlookService.save(code, accessToken, origin, redir ?? "", !!isDryRun);
+        case GOOGLE_CALENDAR:
+          return await this.googleCalendarService.save(code, accessToken, origin, redir ?? "", !!isDryRun);
+        default:
+          throw new BadRequestException(
+            "Invalid calendar type, available calendars are: ",
+            CALENDARS.join(", ")
+          );
+      }
+    })();
+    return { ...result, url: safeCallbackRedirect(result.url) };
   }
 
   @ApiParam({
@@ -244,7 +263,8 @@ export class CalendarsController {
     type: String,
     name: "calendar",
   })
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_WRITE])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @Post("/:calendar/credentials")
   @ApiOperation({ summary: "Save Apple calendar credentials" })
@@ -298,7 +318,8 @@ export class CalendarsController {
     type: String,
     name: "calendar",
   })
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([APPS_WRITE])
   @ApiHeader(API_KEY_OR_ACCESS_TOKEN_HEADER)
   @Post("/:calendar/disconnect")
   @HttpCode(HttpStatus.OK)
@@ -311,9 +332,8 @@ export class CalendarsController {
     const { id: credentialId } = body;
     await this.calendarsService.checkCalendarCredentials(credentialId, user.id);
 
-    const { id, type, userId, teamId, appId, invalid } = await this.calendarsRepository.deleteCredentials(
-      credentialId
-    );
+    const { id, type, userId, teamId, appId, invalid } =
+      await this.calendarsRepository.deleteCredentials(credentialId);
 
     this.calendarsCacheService.deleteConnectedAndDestinationCalendarsCache(user.id);
 

@@ -1,8 +1,10 @@
 "use client";
 
 import { useLocale } from "@calcom/lib/hooks/useLocale";
-import type { ReminderMinutes } from "@calcom/trpc/server/routers/viewer/calendars/setDestinationReminder.schema";
 import { Select } from "@calcom/ui/components/form";
+
+/** Minutes before an event at which the calendar reminds, or null for the calendar's own default. */
+export type ReminderMinutes = 0 | 10 | 30 | 60 | null;
 
 const REMINDER_OPTIONS: Array<{ value: ReminderMinutes; label: string }> = [
   { value: null, label: "use_default_reminders" },

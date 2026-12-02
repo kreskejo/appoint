@@ -428,7 +428,7 @@ export const EventLimitsTab = ({ eventType, customClassNames }: EventLimitsTabPr
     return parentTeamHasLimits && includeManaged;
   };
 
-  const TeamLimitsBadge = ({
+  const renderTeamLimitsBadge = ({
     isManagedChild,
     teamId,
   }: {
@@ -656,7 +656,7 @@ export const EventLimitsTab = ({ eventType, customClassNames }: EventLimitsTabPr
               title={t("limit_booking_frequency")}
               Badge={
                 hasTeamLimits()
-                  ? TeamLimitsBadge({ isManagedChild: !!eventType.parent, teamId: eventType.team?.id })
+                  ? renderTeamLimitsBadge({ isManagedChild: !!eventType.parent, teamId: eventType.team?.id })
                   : null
               }
               {...bookingLimitsLocked}
@@ -664,7 +664,7 @@ export const EventLimitsTab = ({ eventType, customClassNames }: EventLimitsTabPr
                 <LearnMoreLink
                   t={t}
                   i18nKey="limit_booking_frequency_description"
-                  href="https://cal.com/help/event-types/booking-frequency"
+                  href="event-types/booking-frequency"
                 />
               }
               checked={isChecked}
@@ -801,7 +801,7 @@ export const EventLimitsTab = ({ eventType, customClassNames }: EventLimitsTabPr
                 <LearnMoreLink
                   t={t}
                   i18nKey="limit_future_bookings_description"
-                  href="https://cal.com/help/event-types/limit-future-bookings"
+                  href="event-types/limit-future-bookings"
                 />
               }
               {...periodTypeLocked}

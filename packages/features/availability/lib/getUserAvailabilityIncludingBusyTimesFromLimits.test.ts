@@ -449,4 +449,20 @@ describe("UserAvailabilityService.getUserAvailabilityIncludingBusyTimesFromLimit
       durationLimits: null,
     });
   });
+
+  it("keeps the user's availability when the calendar busy-times fetch fails", async () => {
+    const user = createMockUser();
+    const eventType = createMockEventType();
+
+    // Simulate the external calendar fetch throwing.
+    vi.mocked(mockBusyTimesService.getBusyTimes).mockRejectedValueOnce(new Error("calendar unreachable"));
+
+    const result = await service.getUserAvailabilityIncludingBusyTimesFromLimits(createParams(), {
+      user,
+      eventType,
+    });
+
+    // Fail open: the user's working hours still produce availability rather than an empty schedule.
+    expect(result.dateRanges.length).toBeGreaterThan(0);
+  });
 });

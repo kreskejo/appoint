@@ -2,6 +2,8 @@ import { API_VERSIONS_VALUES } from "@/lib/api-versions";
 import { API_KEY_HEADER } from "@/lib/docs/headers";
 import { GetUser } from "@/modules/auth/decorators/get-user/get-user.decorator";
 import { ApiAuthGuard } from "@/modules/auth/guards/api-auth/api-auth.guard";
+import { PermissionsGuard } from "@/modules/auth/guards/permissions/permissions.guard";
+import { Permissions } from "@/modules/auth/decorators/permissions/permissions.decorator";
 import { UserWithProfile } from "@/modules/users/users.repository";
 import { GetWebhook } from "@/modules/webhooks/decorators/get-webhook-decorator";
 import { IsUserWebhookGuard } from "@/modules/webhooks/guards/is-user-webhook-guard";
@@ -19,7 +21,7 @@ import { Controller, Post, Body, UseGuards, Get, Param, Query, Delete, Patch } f
 import { ApiHeader, ApiOperation, ApiParam, ApiTags as DocsTags } from "@nestjs/swagger";
 import { plainToClass } from "class-transformer";
 
-import { SUCCESS_STATUS } from "@calcom/platform-constants";
+import { SUCCESS_STATUS, BOOKING_READ } from "@calcom/platform-constants";
 import { SkipTakePagination } from "@calcom/platform-types";
 import type { Webhook } from "@calcom/prisma/client";
 
@@ -27,7 +29,7 @@ import type { Webhook } from "@calcom/prisma/client";
   path: "/v2/webhooks",
   version: API_VERSIONS_VALUES,
 })
-@UseGuards(ApiAuthGuard)
+@UseGuards(ApiAuthGuard, PermissionsGuard)
 @DocsTags("Webhooks")
 @ApiHeader(API_KEY_HEADER)
 export class WebhooksController {
@@ -38,6 +40,7 @@ export class WebhooksController {
 
   @Post("/")
   @ApiOperation({ summary: "Create a webhook" })
+  @Permissions([BOOKING_READ])
   async createWebhook(
     @Body() body: CreateWebhookInputDto,
     @GetUser() user: UserWithProfile
@@ -57,6 +60,7 @@ export class WebhooksController {
   @Patch("/:webhookId")
   @ApiOperation({ summary: "Update a webhook" })
   @UseGuards(IsUserWebhookGuard)
+  @Permissions([BOOKING_READ])
   async updateWebhook(
     @Param("webhookId") webhookId: string,
     @Body() body: UpdateWebhookInputDto
@@ -77,6 +81,7 @@ export class WebhooksController {
   @ApiOperation({ summary: "Get a webhook" })
   @ApiParam({ name: "webhookId", type: String, required: true })
   @UseGuards(IsUserWebhookGuard)
+  @Permissions([BOOKING_READ])
   async getWebhook(@GetWebhook() webhook: Webhook): Promise<UserWebhookOutputResponseDto> {
     return {
       status: SUCCESS_STATUS,
@@ -89,6 +94,7 @@ export class WebhooksController {
     summary: "Get all webhooks",
     description: "Gets a paginated list of webhooks for the authenticated user.",
   })
+  @Permissions([BOOKING_READ])
   async getWebhooks(
     @GetUser() user: UserWithProfile,
     @Query() query: SkipTakePagination
@@ -111,6 +117,7 @@ export class WebhooksController {
   @Delete("/:webhookId")
   @ApiOperation({ summary: "Delete a webhook" })
   @UseGuards(IsUserWebhookGuard)
+  @Permissions([BOOKING_READ])
   async deleteWebhook(@Param("webhookId") webhookId: string): Promise<UserWebhookOutputResponseDto> {
     const webhook = await this.webhooksService.deleteWebhook(webhookId);
     return {

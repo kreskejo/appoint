@@ -58,7 +58,10 @@ async function cancelAttendeeSeat(
 
   if (!seatReference) throw new HttpError({ statusCode: 400, message: "User not a part of this booking" });
 
-  await Promise.all([
+  // One after the other and in this order: deleting the attendee removes the seat with it (cascade). Run
+  // side by side, the attendee was sometimes gone first, the seat was then "not found", and the guest got
+  // an error for a cancellation that had gone through, without the e-mails and webhooks that follow here.
+  await prisma.$transaction([
     prisma.bookingSeat.delete({
       where: {
         referenceUid: seatReferenceUid,
@@ -93,6 +96,8 @@ async function cancelAttendeeSeat(
             delegationCredentialId: reference.delegationCredentialId,
           },
           delegationCredentials,
+          // only a credential of this booking's organizer or event type
+          booking: { userId: bookingToDelete.userId, eventTypeId: bookingToDelete.eventTypeId },
         });
 
         if (credential) {

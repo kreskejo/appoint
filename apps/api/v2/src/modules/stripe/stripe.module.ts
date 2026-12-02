@@ -1,3 +1,4 @@
+import { OAuthSessionBindingModule } from "@/modules/oauth-session-binding/oauth-session-binding.module";
 import { AppsRepository } from "@/modules/apps/apps.repository";
 import { CredentialsRepository } from "@/modules/credentials/credentials.repository";
 import { MembershipsRepository } from "@/modules/memberships/memberships.repository";
@@ -11,7 +12,7 @@ import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 
 @Module({
-  imports: [ConfigModule, PrismaModule, UsersModule, HttpModule],
+  imports: [ConfigModule, PrismaModule, UsersModule, HttpModule, OAuthSessionBindingModule],
   exports: [StripeService],
   providers: [StripeService, AppsRepository, CredentialsRepository, TokensRepository, MembershipsRepository],
   controllers: [StripeController],

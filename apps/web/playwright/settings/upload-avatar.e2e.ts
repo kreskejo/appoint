@@ -6,7 +6,7 @@ import { prisma } from "@calcom/prisma";
 
 import { test } from "../lib/fixtures";
 
-test.describe("User Avatar", async () => {
+test.describe("User Avatar", () => {
   test("it can upload a user profile image", async ({ page, users }) => {
     const user = await users.create({ name: "John Doe" });
     await user.apiLogin();

@@ -124,7 +124,7 @@ class Paypal {
 
   async captureOrder(orderId: string): Promise<boolean> {
     try {
-      const captureResult = await this.fetcher(`/v2/checkout/orders/${orderId}/capture`, {
+      const captureResult = await this.fetcher(`/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`, {
         method: "POST",
       });
       if (captureResult.ok) {
@@ -152,21 +152,13 @@ class Paypal {
               id: payment?.id,
             },
             data: {
-              success: true,
+              // Only the capture is recorded here. Marking the payment and the booking as paid is left
+              // to handlePaymentSuccess, which the callers run next: it respects "requires
+              // confirmation" and sends the mails, as for every other payment app.
               data: Object.assign(
                 {},
                 { ...(payment?.data as Record<string, string | number>), capture: result.id }
               ) as unknown as Prisma.InputJsonValue,
-            },
-          });
-
-          // Update booking as paid
-          await prisma.booking.update({
-            where: {
-              id: payment.bookingId,
-            },
-            data: {
-              status: "ACCEPTED",
             },
           });
 
@@ -178,6 +170,19 @@ class Paypal {
       throw error;
     }
     return false;
+  }
+
+  /** Asks PayPal for the state of an order. True only for an order whose payment was captured. */
+  async isOrderCompleted(orderId: string): Promise<boolean> {
+    try {
+      const response = await this.fetcher(`/v2/checkout/orders/${encodeURIComponent(orderId)}`, { method: "GET" });
+      if (!response.ok) return false;
+      const order = await response.json();
+      return order?.status === "COMPLETED";
+    } catch (error) {
+      console.error(error);
+      return false;
+    }
   }
 
   async createWebhook(): Promise<boolean | string> {

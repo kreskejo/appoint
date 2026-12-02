@@ -56,6 +56,40 @@ describe("FormBuilderField", () => {
       formMethods,
     });
   });
+
+  it("never renders the raw label of a checkbox field as HTML when the sanitised label is empty", () => {
+    const rawLabel = `<style onload="window.__xss=1"></style>`;
+    renderComponent({
+      props: {
+        field: { name: "agree", type: "boolean", label: rawLabel, labelAsSafeHtml: "" },
+        readOnly: false,
+        className: "",
+      },
+      formDefaultValues: {},
+    });
+    expect(document.body.querySelector("style")).toBeNull();
+    expect(document.body.innerHTML).not.toContain("onload");
+  });
+
+  it("sanitises a checkbox label again at the HTML sink", () => {
+    renderComponent({
+      props: {
+        field: {
+          name: "agree",
+          type: "boolean",
+          label: "x",
+          labelAsSafeHtml: `<b>ok</b><img src=x onerror="window.__xss=1"><style onload="window.__xss=1"></style>`,
+        },
+        readOnly: false,
+        className: "",
+      },
+      formDefaultValues: {},
+    });
+    expect(screen.getByText("ok")).toBeInTheDocument();
+    expect(document.body.querySelector("style")).toBeNull();
+    expect(document.body.innerHTML).not.toContain("onerror");
+    expect(document.body.innerHTML).not.toContain("onload");
+  });
 });
 
 const component = {

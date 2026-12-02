@@ -4,6 +4,7 @@ import type { FC } from "react";
 import React, { forwardRef, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useFieldArray, useFormContext } from "react-hook-form";
+import type { Resolver } from "react-hook-form";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -38,7 +39,7 @@ export type ConfigureStepCardProps = {
   credentialId?: number;
   loading?: boolean;
   isConferencing: boolean;
-  formPortalRef: React.RefObject<HTMLDivElement>;
+  formPortalRef: React.RefObject<HTMLDivElement | null>;
   eventTypeGroups: TEventTypeGroup[];
   setConfigureStep: Dispatch<SetStateAction<boolean>>;
   handleSetUpLater: () => void;
@@ -79,7 +80,7 @@ const EventTypeAppSettingsForm = forwardRef<HTMLButtonElement, EventTypeAppSetti
         z.object({
           locations: locationsResolver(t),
         })
-      ),
+      ) as unknown as Resolver<TFormType>,
     });
 
     return (

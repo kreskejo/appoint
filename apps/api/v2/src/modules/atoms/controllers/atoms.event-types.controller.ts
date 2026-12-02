@@ -1,4 +1,4 @@
-import { ERROR_STATUS, SUCCESS_STATUS } from "@calcom/platform-constants";
+import { ERROR_STATUS, EVENT_TYPE_READ, EVENT_TYPE_WRITE, SUCCESS_STATUS } from "@calcom/platform-constants";
 import type { UpdateEventTypeReturn } from "@calcom/platform-libraries/event-types";
 import { listWithTeamHandler, PublicEventType } from "@calcom/platform-libraries/event-types";
 import { ApiResponse } from "@calcom/platform-types";
@@ -15,7 +15,6 @@ import {
   Version,
 } from "@nestjs/common";
 import { ApiExcludeController as DocsExcludeController, ApiTags as DocsTags } from "@nestjs/swagger";
-import { GetEventTypePublicOutput } from "@/platform/event-types/event-types_2024_04_15/outputs/get-event-type-public.output";
 import { API_VERSIONS_VALUES } from "@/lib/api-versions";
 import {
   BulkUpdateEventTypeToDefaultLocationDto,
@@ -24,7 +23,9 @@ import {
 import { GetAtomPublicEventTypeQueryParams } from "@/modules/atoms/inputs/get-atom-public-event-type-query-params.input";
 import { EventTypesAtomService } from "@/modules/atoms/services/event-types-atom.service";
 import { GetUser } from "@/modules/auth/decorators/get-user/get-user.decorator";
+import { Permissions } from "@/modules/auth/decorators/permissions/permissions.decorator";
 import { ApiAuthGuard } from "@/modules/auth/guards/api-auth/api-auth.guard";
+import { PermissionsGuard } from "@/modules/auth/guards/permissions/permissions.guard";
 import { UserWithProfile } from "@/modules/users/users.repository";
 
 /*
@@ -43,7 +44,8 @@ export class AtomsEventTypesController {
 
   @Get("/event-types/list-with-team")
   @Version(VERSION_NEUTRAL)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([EVENT_TYPE_READ])
   async listEventTypesWithTeam(@GetUser() user: UserWithProfile): Promise<ApiResponse<unknown>> {
     const eventTypes = await listWithTeamHandler({ ctx: { user } });
     return {
@@ -75,7 +77,8 @@ export class AtomsEventTypesController {
 
   @Get("event-types/:eventTypeId")
   @Version(VERSION_NEUTRAL)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([EVENT_TYPE_READ])
   async getAtomEventType(
     @GetUser() user: UserWithProfile,
     @Param("eventTypeId", ParseIntPipe) eventTypeId: number
@@ -89,7 +92,8 @@ export class AtomsEventTypesController {
 
   @Get("/event-types")
   @Version(VERSION_NEUTRAL)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([EVENT_TYPE_READ])
   async listUserEventTypes(@GetUser("id") userId: number): Promise<ApiResponse<unknown>> {
     const eventTypes = await this.eventTypesService.getUserEventTypes(userId);
     return {
@@ -100,7 +104,8 @@ export class AtomsEventTypesController {
 
   @Get("event-types-app/:appSlug")
   @Version(VERSION_NEUTRAL)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([EVENT_TYPE_READ])
   async getAtomEventTypeApp(
     @GetUser() user: UserWithProfile,
     @Param("appSlug") appSlug: string,
@@ -129,7 +134,8 @@ export class AtomsEventTypesController {
 
   @Patch("/event-types/bulk-update-to-default-location")
   @Version(VERSION_NEUTRAL)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([EVENT_TYPE_WRITE])
   async bulkUpdateAtomEventTypes(
     @GetUser() user: UserWithProfile,
     @Body() body: BulkUpdateEventTypeToDefaultLocationDto
@@ -142,7 +148,8 @@ export class AtomsEventTypesController {
 
   @Patch("event-types/:eventTypeId")
   @Version(VERSION_NEUTRAL)
-  @UseGuards(ApiAuthGuard)
+  @UseGuards(ApiAuthGuard, PermissionsGuard)
+  @Permissions([EVENT_TYPE_WRITE])
   async updateAtomEventType(
     @GetUser() user: UserWithProfile,
     @Param("eventTypeId", ParseIntPipe) eventTypeId: number,

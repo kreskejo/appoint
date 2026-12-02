@@ -1,5 +1,5 @@
 import getEnabledAppsFromCredentials from "@calcom/app-store/_utils/getEnabledAppsFromCredentials";
-import getApps, { type CredentialDataWithTeamName } from "@calcom/app-store/utils";
+import getApps from "@calcom/app-store/utils";
 import handleDeleteCredential from "@calcom/features/credentials/handleDeleteCredential";
 
 export type { TDependencyData } from "@calcom/app-store/_appRegistry";

@@ -18,19 +18,6 @@ export async function getAllDelegationCredentialsForUser(_args: { user: { email:
   return [] as CredentialForCalendarService[];
 }
 
-export async function getAllDelegatedCalendarCredentialsForUser(_args: {
-  user: { email: string; id: number };
-}) {
-  return [] as CredentialForCalendarService[];
-}
-
-export async function assertSuccessfullyConfiguredInWorkspace(_args: {
-  delegationCredential: unknown;
-  user: unknown;
-}): Promise<void> {
-  throw new Error("Delegation credentials are not available in the community edition");
-}
-
 export async function getAllDelegationCredentialsForUserByAppType(_args: {
   user: { email: string; id: number };
   appType: string;
@@ -98,22 +85,63 @@ export async function enrichUserWithDelegationConferencingCredentialsWithoutOrgI
   return user;
 }
 
+/**
+ * A credential may be used for a booking when it belongs to the booking's organizer, or to an owner,
+ * user, host or team of the booking's event type. This is the rule EventManager applies before it
+ * loads a credential by id (`findCredentialFromDbIfAllowed`).
+ */
+export async function isCredentialOfBookingOrEventType(
+  credential: { userId?: number | null; teamId?: number | null },
+  booking: { userId?: number | null; eventTypeId?: number | null }
+): Promise<boolean> {
+  if (credential.userId && booking.userId && credential.userId === booking.userId) return true;
+  if (!booking.eventTypeId || (!credential.userId && !credential.teamId)) return false;
+  const eventTypeOfCredentialOwner = await prisma.eventType.findFirst({
+    where: {
+      id: booking.eventTypeId,
+      OR: [
+        ...(credential.userId
+          ? [
+              { userId: credential.userId },
+              { users: { some: { id: credential.userId } } },
+              { hosts: { some: { userId: credential.userId } } },
+            ]
+          : []),
+        ...(credential.teamId ? [{ teamId: credential.teamId }, { team: { parentId: credential.teamId } }] : []),
+      ],
+    },
+    select: { id: true },
+  });
+  return !!eventTypeOfCredentialOwner;
+}
+
 export async function getDelegationCredentialOrFindRegularCredential<
   TDelegationCredential extends { delegatedToId?: string | null },
 >({
   id,
+  booking,
 }: {
   id: {
     credentialId: number | null | undefined;
     delegationCredentialId: string | null | undefined;
   };
   delegationCredentials: TDelegationCredential[];
+  /**
+   * The booking the credential is going to be used for. The id comes from a booking reference, i.e.
+   * from stored data that names any credential: with this given, a credential that belongs neither
+   * to the booking's organizer nor to its event type is not returned.
+   */
+  booking?: { userId?: number | null; eventTypeId?: number | null };
 }) {
-  return id.credentialId
-    ? await CredentialRepository.findCredentialForCalendarServiceById({
-        id: id.credentialId,
-      })
-    : null;
+  if (!id.credentialId) return null;
+  const credential = await CredentialRepository.findCredentialForCalendarServiceById({
+    id: id.credentialId,
+  });
+  if (!credential) return null;
+  if (booking && !(await isCredentialOfBookingOrEventType(credential, booking))) {
+    return null;
+  }
+  return credential;
 }
 
 export function getDelegationCredentialOrRegularCredential<
@@ -133,12 +161,6 @@ export function getDelegationCredentialOrRegularCredential<
       return false;
     }) || null
   );
-}
-
-export function getFirstDelegationConferencingCredential(_args: {
-  credentials: CredentialForCalendarService[];
-}) {
-  return undefined;
 }
 
 export function getFirstDelegationConferencingCredentialAppLocation(_args: {
@@ -164,10 +186,6 @@ export async function getUsersCredentialsIncludeServiceAccountKey(user: { id: nu
       id: "asc",
     },
   });
-}
-
-export async function getUsersCredentials(user: { id: number; email: string }) {
-  return getUsersCredentialsIncludeServiceAccountKey(user);
 }
 
 export async function getCredentialForSelectedCalendar({

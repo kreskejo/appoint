@@ -166,7 +166,7 @@ function ActionTitle({ actionDisplayTitle }: { actionDisplayTitle: TranslationWi
     );
   }
 
-  return <>{t(actionDisplayTitle.key, actionDisplayTitle.params)}</>;
+  return <>{t(actionDisplayTitle.key, actionDisplayTitle.params ?? {})}</>;
 }
 
 interface JsonViewerProps {
@@ -212,7 +212,7 @@ function DisplayFieldValueComponent({ fieldValue }: DisplayFieldValueComponentPr
         <span className="flex flex-col">
           {fieldValue.valuesWithParams.map((v, i) => (
             <span className="p-0.5" key={i}>
-              {t(v.key, v.params)}
+              {t(v.key, v.params ?? {})}
             </span>
           ))}
         </span>
@@ -419,7 +419,7 @@ function useBookingLogsFilters(auditLogs: AuditLog[], searchTerm: string, actorF
             case "translationsWithParams":
               return fieldValue.valuesWithParams.some(
                 (v) =>
-                  t(v.key, v.params).toLowerCase().includes(searchLower) ||
+                  t(v.key, v.params ?? {}).toLowerCase().includes(searchLower) ||
                   Object.values(v.params ?? {}).some((param) =>
                     param?.toString().toLowerCase().includes(searchLower)
                   )

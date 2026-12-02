@@ -49,7 +49,8 @@ export class TaskRepository {
     options: { scheduledAt?: Date; maxAttempts?: number; referenceUid?: string } = {}
   ) {
     const { scheduledAt, maxAttempts, referenceUid } = options;
-    console.info("Creating task", { type, payload, scheduledAt, maxAttempts });
+    // Payloads carry webhook signing secrets and booking data: log what was scheduled, not its content
+    console.info("Creating task", { type, payloadBytes: payload.length, scheduledAt, maxAttempts, referenceUid });
     const newTask = await this.deps.prismaClient.task.create({
       data: {
         payload,

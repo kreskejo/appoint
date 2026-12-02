@@ -13,22 +13,6 @@ type User = Omit<Prisma.UserGetPayload<{ select: typeof userSelect }>, "selected
   userLevelSelectedCalendars: SelectedCalendar[];
 };
 
-type UsernameSlugLinkProps = {
-  users: {
-    id?: number;
-    username: string | null;
-    email?: string;
-    name?: string | null;
-    bio?: string | null;
-    avatar?: string | null;
-    theme?: string | null;
-    away?: boolean;
-    verified?: boolean | null;
-    allowDynamicBooking?: boolean | null;
-  }[];
-  slug: string;
-};
-
 const user: User & { credentials: CredentialPayload[] } = {
   metadata: null,
   theme: null,
@@ -171,35 +155,11 @@ export const dynamicEvent = {
 
 export const defaultEvents = [dynamicEvent];
 
-export const getDynamicEventDescription = (dynamicUsernames: string[], slug: string): string => {
-  return `Book a ${slug} min event with ${dynamicUsernames.join(", ")}`;
-};
-
-export const getDynamicEventName = (dynamicNames: string[], slug: string): string => {
-  const lastUser = dynamicNames.pop();
-  return `Dynamic Collective ${slug} min event with ${dynamicNames.join(", ")} & ${lastUser}`;
-};
-
 export const getDefaultEvent = (slug: string) => {
   const event = defaultEvents.find((obj) => {
     return obj.slug === slug;
   });
   return event || dynamicEvent;
-};
-
-export const getGroupName = (usernameList: string[]): string => {
-  return usernameList.join(", ");
-};
-
-export const getUsernameSlugLink = ({ users, slug }: UsernameSlugLinkProps): string => {
-  let slugLink = ``;
-  if (users.length > 1) {
-    const combinedUsername = users.map((user) => user.username).join("+");
-    slugLink = `/${combinedUsername}/${slug}`;
-  } else {
-    slugLink = `/${users[0].username}/${slug}`;
-  }
-  return slugLink;
 };
 
 const arrayCast = (value: unknown | unknown[]) => {

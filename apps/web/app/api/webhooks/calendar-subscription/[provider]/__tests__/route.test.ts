@@ -34,8 +34,15 @@ vi.mock("next/server", () => ({
 }));
 
 vi.mock("@calcom/features/calendar-subscription/lib/CalendarSubscriptionService");
-vi.mock("@calcom/features/calendar-subscription/lib/cache/CalendarCacheEventService");
-vi.mock("@calcom/features/calendar-subscription/lib/sync/CalendarSyncService");
+// Explicit factories: automocking these two would first import the real modules, which pull in
+// the whole booking flow. In a full test run that import can outlast the first test and leave the
+// mocked classes undefined for every later test in the file.
+vi.mock("@calcom/features/calendar-subscription/lib/cache/CalendarCacheEventService", () => ({
+  CalendarCacheEventService: vi.fn(),
+}));
+vi.mock("@calcom/features/calendar-subscription/lib/sync/CalendarSyncService", () => ({
+  CalendarSyncService: vi.fn(),
+}));
 vi.mock("@calcom/prisma", () => ({
   prisma: {},
 }));
@@ -69,7 +76,7 @@ describe("/api/webhooks/calendar-subscription/[provider]", () => {
 
       expect(response.status).toBe(200);
       expect(mockProcessWebhook).toHaveBeenCalledWith("google_calendar", request);
-    }, 10000);
+    });
 
     test("should accept office365_calendar provider", async () => {
       const request = new NextRequest(
@@ -94,6 +101,27 @@ describe("/api/webhooks/calendar-subscription/[provider]", () => {
 
       expect(response.status).toBe(200);
       expect(mockProcessWebhook).toHaveBeenCalledWith("office365_calendar", request);
+    });
+
+    test("answers the Microsoft subscription handshake without processing it as a notification (CRY-06)", async () => {
+      const request = new NextRequest(
+        "http://localhost/api/webhooks/calendar-subscription/office365_calendar?validationToken=x",
+        { method: "POST" }
+      );
+      const mockProcessWebhook = vi.fn().mockResolvedValue(undefined);
+      mockCalendarSubscriptionService.prototype.isCacheEnabled = vi.fn().mockResolvedValue(true);
+      mockCalendarSubscriptionService.prototype.isSyncEnabled = vi.fn().mockResolvedValue(true);
+      mockCalendarSubscriptionService.prototype.processWebhook = mockProcessWebhook;
+
+      const { POST } = await import("../route");
+      const response = await POST(request, {
+        params: Promise.resolve({ provider: "office365_calendar" }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("text/plain");
+      expect(await response.text()).toBe("x");
+      expect(mockProcessWebhook).not.toHaveBeenCalled();
     });
 
     test("should reject unsupported provider", async () => {

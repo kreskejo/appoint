@@ -50,10 +50,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const payment = await prisma.payment.findFirst({
       where: {
         uid: parsedPayload.metadata.payer_data.referenceId,
+        // Only payments that were created through Alby. The payer chooses referenceId, so without
+        // this a Lightning invoice could settle a payment of another payment app.
+        appId: "alby",
       },
       select: {
         id: true,
         amount: true,
+        currency: true,
+        success: true,
         bookingId: true,
         booking: {
           select: {
@@ -72,7 +77,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
 
     if (!payment) throw new HttpCode({ statusCode: 204, message: "Payment not found" });
-    const key = payment.booking?.user?.credentials?.[0].key;
+    const key = payment.booking?.user?.credentials?.[0]?.key;
     if (!key) throw new HttpCode({ statusCode: 204, message: "Credentials not found" });
 
     const parseCredentials = albyCredentialKeysSchema.safeParse(key);
@@ -85,8 +90,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const albyInvoice = await parseInvoice(bodyAsString, parsedHeaders, credentials.webhook_endpoint_secret);
     if (!albyInvoice) throw new HttpCode({ statusCode: 204, message: "Invoice not found" });
+    // The invoice amount is in satoshi. It can only be compared with a payment that is in satoshi too.
+    if (payment.currency.toUpperCase() !== "BTC") {
+      throw new HttpCode({ statusCode: 400, message: "payment is not a Lightning payment" });
+    }
     if (albyInvoice.amount !== payment.amount) {
       throw new HttpCode({ statusCode: 400, message: "invoice amount does not match payment amount" });
+    }
+    if (payment.success) {
+      throw new HttpCode({ statusCode: 200, message: "Payment was already processed" });
     }
 
     const traceContext = distributedTracing.createTrace("alby_webhook", {

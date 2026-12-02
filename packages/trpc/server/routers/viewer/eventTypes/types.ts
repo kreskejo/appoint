@@ -1,3 +1,4 @@
+import { isHttpUrl } from "@calcom/lib/urlScheme";
 import type {
   CalVideoSettings,
   ChildInput,
@@ -26,7 +27,7 @@ export type TUpdateInputSchema = EventTypeUpdateInput;
 // ZOD SCHEMAS
 // ============================================================================
 
-const hashedLinkInputSchema: z.ZodType<HashedLinkInput> = z
+const hashedLinkInputSchema: z.ZodType<HashedLinkInput, HashedLinkInput> = z
   .object({
     link: z.string(),
     expiresAt: z.date().nullish(),
@@ -35,7 +36,7 @@ const hashedLinkInputSchema: z.ZodType<HashedLinkInput> = z
   })
   .strict();
 
-const calVideoSettingsSchema: z.ZodType<CalVideoSettings | undefined> = z
+const calVideoSettingsSchema: z.ZodType<CalVideoSettings | undefined, CalVideoSettings | undefined> = z
   .object({
     disableRecordingForGuests: z.boolean().nullish(),
     disableRecordingForOrganizer: z.boolean().nullish(),
@@ -43,7 +44,7 @@ const calVideoSettingsSchema: z.ZodType<CalVideoSettings | undefined> = z
     enableAutomaticRecordingForOrganizer: z.boolean().nullish(),
     disableTranscriptionForGuests: z.boolean().nullish(),
     disableTranscriptionForOrganizer: z.boolean().nullish(),
-    redirectUrlOnExit: z.string().url().nullish(),
+    redirectUrlOnExit: z.string().refine(isHttpUrl, "Must be an http or https URL").nullish(),
     requireEmailForGuests: z.boolean().nullish(),
   })
   .optional()
@@ -60,7 +61,7 @@ const hostLocationSchema = z.object({
   phoneNumber: z.string().optional().nullable(),
 });
 
-const hostSchema: z.ZodType<HostInput> = z.object({
+const hostSchema: z.ZodType<HostInput, HostInput> = z.object({
   userId: z.number(),
   profileId: z.number().or(z.null()).optional(),
   isFixed: z.boolean().optional(),
@@ -71,12 +72,12 @@ const hostSchema: z.ZodType<HostInput> = z.object({
   location: hostLocationSchema.optional().nullable(),
 });
 
-const hostGroupSchema: z.ZodType<HostGroupInput> = z.object({
+const hostGroupSchema: z.ZodType<HostGroupInput, HostGroupInput> = z.object({
   id: z.string().uuid(),
   name: z.string(),
 });
 
-const childSchema: z.ZodType<ChildInput> = z.object({
+const childSchema: z.ZodType<ChildInput, ChildInput> = z.object({
   owner: z.object({
     id: z.number(),
     name: z.string(),
@@ -86,7 +87,7 @@ const childSchema: z.ZodType<ChildInput> = z.object({
   hidden: z.boolean(),
 });
 
-const destinationCalendarInputSchema: z.ZodType<DestinationCalendarInput> = z
+const destinationCalendarInputSchema: z.ZodType<DestinationCalendarInput, DestinationCalendarInput> = z
   .object({
     integration: z.string(),
     externalId: z.string(),
@@ -96,11 +97,11 @@ const destinationCalendarInputSchema: z.ZodType<DestinationCalendarInput> = z
 /**
  * Base schema for event type updates.
  *
- * Uses z.ZodType<TUpdateInputSchema> annotation to prevent TypeScript from
+ * Uses z.ZodType<TUpdateInputSchema, TUpdateInputSchema> annotation to prevent TypeScript from
  * inferring the complex type through the schema chain. This is a key
  * optimization that reduces type-checking time significantly.
  */
-const BaseEventTypeUpdateInput: z.ZodType<TUpdateInputSchema> = z
+const BaseEventTypeUpdateInput: z.ZodType<TUpdateInputSchema, TUpdateInputSchema> = z
   .object({
     // Required field
     id: z.number().int(),
@@ -125,8 +126,8 @@ const BaseEventTypeUpdateInput: z.ZodType<TUpdateInputSchema> = z
     parentId: z.number().int().nullable().optional(),
     bookingFields: eventTypeBookingFields.nullable().optional(),
     timeZone: z.string().nullable().optional(),
-    periodStartDate: z.coerce.date().nullable().optional(),
-    periodEndDate: z.coerce.date().nullable().optional(),
+    periodStartDate: z.coerce.date<Date>().nullable().optional(),
+    periodEndDate: z.coerce.date<Date>().nullable().optional(),
     periodDays: z.number().int().nullable().optional(),
     periodCountCalendarDays: z.boolean().nullable().optional(),
     lockTimeZoneToggleOnBookingPage: z.boolean().optional(),
@@ -163,7 +164,10 @@ const BaseEventTypeUpdateInput: z.ZodType<TUpdateInputSchema> = z
     currency: z.string().optional(),
     slotInterval: z.number().int().nullable().optional(),
     metadata: EventTypeMetaDataSchema.optional(),
-    successRedirectUrl: z.string().nullable().optional(),
+    successRedirectUrl: z
+      .union([z.literal(""), z.string().refine(isHttpUrl, "Must be an http or https URL")])
+      .nullable()
+      .optional(),
     forwardParamsSuccessRedirect: z.boolean().nullable().optional(),
     bookingLimits: intervalLimitsType.nullable().optional(),
     durationLimits: intervalLimitsType.nullable().optional(),
@@ -190,8 +194,8 @@ const BaseEventTypeUpdateInput: z.ZodType<TUpdateInputSchema> = z
     restrictionScheduleId: z.number().int().nullable().optional(),
     bookingRequiresAuthentication: z.boolean().optional(),
     rrHostSubsetEnabled: z.boolean().optional(),
-    createdAt: z.coerce.date().nullable().optional(),
-    updatedAt: z.coerce.date().nullable().optional(),
+    createdAt: z.coerce.date<Date>().nullable().optional(),
+    updatedAt: z.coerce.date<Date>().nullable().optional(),
 
     // Extended fields
     calVideoSettings: calVideoSettingsSchema,
@@ -209,3 +213,13 @@ const BaseEventTypeUpdateInput: z.ZodType<TUpdateInputSchema> = z
   .strict();
 
 export const ZUpdateInputSchema = BaseEventTypeUpdateInput;
+
+/**
+ * Top-level keys an event type update may carry. Callers that receive the update as plain JSON
+ * (no tRPC parsing in front) must reject everything else: the update handler spreads the remaining
+ * keys into the Prisma update, where a relation key such as `owner` would be a nested write.
+ */
+// The schema is declared as a plain ZodType to keep its inferred type small; underneath it is a strict object.
+export const updateEventTypeInputKeys: readonly string[] = Object.keys(
+  (ZUpdateInputSchema as unknown as z.ZodObject<z.ZodRawShape>).shape
+);

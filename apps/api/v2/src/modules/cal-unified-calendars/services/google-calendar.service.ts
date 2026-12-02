@@ -30,11 +30,17 @@ export class GoogleCalendarService {
     private readonly credentialsRepository: CredentialsRepository
   ) {}
 
-  async getEventDetails(eventUid: string): Promise<GoogleCalendarEventResponse> {
+  async getEventDetails(eventUid: string, userId: number): Promise<GoogleCalendarEventResponse> {
     const bookingReference =
       await this.bookingReferencesRepository.getBookingReferencesIncludeSensitiveCredentials(eventUid);
 
     if (!bookingReference) {
+      throw new NotFoundException("Booking reference not found");
+    }
+
+    // The event is reached with the booking owner's calendar credential, so only that owner may use it.
+    // Same answer as for an unknown id, so the route does not confirm that an event id exists.
+    if (bookingReference.booking?.user?.id !== userId) {
       throw new NotFoundException("Booking reference not found");
     }
 
@@ -65,12 +71,19 @@ export class GoogleCalendarService {
 
   async updateEventDetails(
     eventUid: string,
-    updateData: UpdateUnifiedCalendarEventInput
+    updateData: UpdateUnifiedCalendarEventInput,
+    userId: number
   ): Promise<GoogleCalendarEventResponse> {
     const bookingReference =
       await this.bookingReferencesRepository.getBookingReferencesIncludeSensitiveCredentials(eventUid);
 
     if (!bookingReference) {
+      throw new NotFoundException("Booking reference not found");
+    }
+
+    // The event is reached with the booking owner's calendar credential, so only that owner may use it.
+    // Same answer as for an unknown id, so the route does not confirm that an event id exists.
+    if (bookingReference.booking?.user?.id !== userId) {
       throw new NotFoundException("Booking reference not found");
     }
 

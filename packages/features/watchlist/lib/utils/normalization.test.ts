@@ -5,7 +5,9 @@ import {
   normalizeDomain,
   extractDomainFromEmail,
   normalizeUsername,
+  getEmailLookupVariants,
   getWildcardPatternsForDomain,
+  stripEmailPlusTag,
   domainMatchesWatchlistEntry,
 } from "./normalization";
 
@@ -120,8 +122,18 @@ describe("normalization", () => {
       expect(getWildcardPatternsForDomain("app.cal.com")).toEqual(["*.cal.com"]);
     });
 
-    test("should return single wildcard pattern for deeply nested subdomains", () => {
-      expect(getWildcardPatternsForDomain("sub.app.cal.com")).toEqual(["*.app.cal.com"]);
+    test("should return a wildcard pattern for every parent of a deeply nested subdomain (R2B-02)", () => {
+      expect(getWildcardPatternsForDomain("sub.app.cal.com")).toEqual(["*.app.cal.com", "*.cal.com"]);
+      expect(getWildcardPatternsForDomain("x.y.r2bad.example")).toContain("*.r2bad.example");
+      expect(getWildcardPatternsForDomain(`${"a.".repeat(50)}cal.com`).length).toBeLessThanOrEqual(10);
+    });
+
+    test("strips a +tag for the blocklist lookup only", () => {
+      expect(stripEmailPlusTag("spammer+1@r2mail.example")).toBe("spammer@r2mail.example");
+      expect(stripEmailPlusTag("spammer@r2mail.example")).toBe("spammer@r2mail.example");
+      expect(stripEmailPlusTag("+tag@r2mail.example")).toBe("+tag@r2mail.example");
+      expect(getEmailLookupVariants("a+b+c@x.example")).toEqual(["a+b+c@x.example", "a@x.example"]);
+      expect(getEmailLookupVariants("a@x.example")).toEqual(["a@x.example"]);
     });
 
     test("should return empty array for a simple domain (no subdomains)", () => {
@@ -130,7 +142,7 @@ describe("normalization", () => {
 
     test("should handle multi-level TLDs correctly", () => {
       expect(getWildcardPatternsForDomain("example.co.uk")).toEqual(["*.co.uk"]);
-      expect(getWildcardPatternsForDomain("bloody-hell.cal.co.uk")).toEqual(["*.cal.co.uk"]);
+      expect(getWildcardPatternsForDomain("bloody-hell.cal.co.uk")).toEqual(["*.cal.co.uk", "*.co.uk"]);
     });
 
     test("should return empty array for single-part domain", () => {

@@ -21,6 +21,8 @@ describe("getBookings - integration", () => {
         username: `getbookings-user1-${timestamp}`,
         email: `getbookings-user1-${timestamp}@example.com`,
         name: "GetBookings User 1",
+        // only a confirmed address shows the bookings in which it is an attendee
+        emailVerified: new Date(),
       },
     });
 
@@ -29,6 +31,7 @@ describe("getBookings - integration", () => {
         username: `getbookings-user2-${timestamp}`,
         email: `getbookings-user2-${timestamp}@example.com`,
         name: "GetBookings User 2",
+        emailVerified: new Date(),
       },
     });
 
@@ -235,5 +238,27 @@ describe("getBookings - integration", () => {
     const bookingIds = result.bookings.map((b) => b.id);
     expect(bookingIds).toContain(booking3.id);
     expect(bookingIds).toContain(booking1.id);
+  });
+
+  it("should not return attendee bookings to a user whose address is not confirmed", async () => {
+    await prisma.user.update({ where: { id: user2.id }, data: { emailVerified: null } });
+    try {
+      const result = await getBookings({
+        user: { id: user2.id, email: user2.email, orgId: null },
+        prisma,
+        kysely,
+        bookingListingByStatus: ["upcoming"],
+        filters: {},
+        take: 50,
+        skip: 0,
+      });
+
+      const bookingIds = result.bookings.map((b) => b.id);
+      // the user's own booking stays, the one that only names the address as attendee is gone
+      expect(bookingIds).toContain(booking3.id);
+      expect(bookingIds).not.toContain(booking1.id);
+    } finally {
+      await prisma.user.update({ where: { id: user2.id }, data: { emailVerified: new Date() } });
+    }
   });
 });

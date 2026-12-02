@@ -40,6 +40,7 @@ import {
 import { Request } from "express";
 import { DateTime } from "luxon";
 import { z } from "zod";
+import { isUnlistedLocationAllowed } from "@/platform/bookings/lib/unlisted-location";
 import { CalendarLink } from "@/platform/bookings/2024-08-13/outputs/calendar-links.output";
 import { BookingsRepository_2024_08_13 } from "@/platform/bookings/2024-08-13/repositories/bookings.repository";
 import { ErrorsBookingsService_2024_08_13 } from "@/platform/bookings/2024-08-13/services/errors.service";
@@ -414,6 +415,7 @@ export class BookingsService_2024_08_13 {
         platformBookingLocation: bookingRequest.platformBookingLocation,
         noEmail: bookingRequest.noEmail,
         areCalendarEventsEnabled: bookingRequest.areCalendarEventsEnabled,
+        allowUnlistedLocation: this.mayUseUnlistedLocation(body),
       },
       creationSource: "API_V2",
     });
@@ -443,6 +445,7 @@ export class BookingsService_2024_08_13 {
         platformBookingUrl: bookingRequest.platformBookingUrl,
         platformBookingLocation: bookingRequest.platformBookingLocation,
         areCalendarEventsEnabled: bookingRequest.areCalendarEventsEnabled,
+        allowUnlistedLocation: this.mayUseUnlistedLocation(body),
       },
       creationSource: "API_V2",
     });
@@ -454,6 +457,15 @@ export class BookingsService_2024_08_13 {
     return outputBookings.map((outputBooking) =>
       Object.assign(outputBooking, { isPlatformManagedUserBooking })
     );
+  }
+
+  /**
+   * `meetingUrl` and a plain string as `location` are the deprecated way to give one booking a meeting
+   * address of its own. The booking service otherwise only accepts locations the event type offers. The
+   * deprecated form keeps working as documented; the object form is checked like on the web app.
+   */
+  private mayUseUnlistedLocation(body: CreateBookingInput_2024_08_13): boolean {
+    return isUnlistedLocationAllowed({ location: body.location || body.meetingUrl });
   }
 
   async createRegularBooking(
@@ -473,6 +485,7 @@ export class BookingsService_2024_08_13 {
         platformBookingUrl: bookingRequest.platformBookingUrl,
         platformBookingLocation: bookingRequest.platformBookingLocation,
         areCalendarEventsEnabled: bookingRequest.areCalendarEventsEnabled,
+        allowUnlistedLocation: this.mayUseUnlistedLocation(body),
       },
     });
 
@@ -515,6 +528,7 @@ export class BookingsService_2024_08_13 {
           platformBookingUrl: bookingRequest.platformBookingUrl,
           platformBookingLocation: bookingRequest.platformBookingLocation,
           areCalendarEventsEnabled: bookingRequest.areCalendarEventsEnabled,
+          allowUnlistedLocation: this.mayUseUnlistedLocation(body),
         },
       });
 
@@ -774,6 +788,9 @@ export class BookingsService_2024_08_13 {
           platformBookingUrl: bookingRequest.platformBookingUrl,
           platformBookingLocation: bookingRequest.platformBookingLocation,
           areCalendarEventsEnabled: bookingRequest.areCalendarEventsEnabled,
+          // A reschedule sends no location of its own: the request carries the one stored with the
+          // booking that is moved, which may be a deprecated meeting address.
+          allowUnlistedLocation: true,
         },
       });
       if (!booking.uid) {
@@ -871,12 +888,11 @@ export class BookingsService_2024_08_13 {
       return true;
     }
 
-    if (!authUserId) {
-      throw new Error(`No auth user found`);
-    }
-
-    if (!bookingUserId) {
-      throw new Error(`No user found for booking`);
+    // Without a signed-in caller, or without a host, nobody can be the host's org admin. Answering
+    // "no" lets the request reach the check that explains what a seated reschedule needs; throwing
+    // here turned that into a server error.
+    if (!authUserId || !bookingUserId) {
+      return false;
     }
 
     const isOrgAdmin = await PrismaOrgMembershipRepository.isLoggedInUserOrgAdminOfBookingHost(

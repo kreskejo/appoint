@@ -1,5 +1,8 @@
-import type { ZodObject, ZodTypeAny } from "zod";
+import type { ZodObject } from "zod";
 import { z } from "zod";
+
+// biome-ignore lint/suspicious/noExplicitAny: the field schemas are only declared here, not their types
+type ZodTypeAny = z.ZodType<any>;
 
 export const UserFeaturesDtoSchema: ZodObject<{
   userId: ZodTypeAny;

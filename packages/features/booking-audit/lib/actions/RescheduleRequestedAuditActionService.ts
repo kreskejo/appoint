@@ -81,8 +81,6 @@ export class RescheduleRequestedAuditActionService implements IAuditActionServic
   }
 }
 
-export type RescheduleRequestedAuditData = z.infer<typeof fieldsSchemaV1>;
-
 export type RescheduleRequestedAuditDisplayData = {
   reason: string | null;
   requestedBy: string | null;

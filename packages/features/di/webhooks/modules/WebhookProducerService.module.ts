@@ -35,4 +35,3 @@ export const moduleLoader = {
   loadModule,
 } satisfies ModuleLoader;
 
-export const webhookProducerServiceModule = thisModule;

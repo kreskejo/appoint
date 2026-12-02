@@ -1,9 +1,8 @@
 import prismaMock from "@calcom/testing/lib/__mocks__/prismaMock";
 
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library";
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-import { TRPCError } from "@trpc/server";
 
 import { duplicateHandler } from "./duplicate.handler";
 
@@ -30,7 +29,9 @@ describe("duplicateHandler", () => {
     prismaMock.eventType.findUnique.mockResolvedValue(eventType);
   });
 
-  it("should throw INTERNAL_SERVER_ERROR in case of unique constraint violation", async () => {
+  // The error used to be built from another Prisma entry point than the handler checks against, so the
+  // handler did not recognise it and the test pinned the fallback. With one entry point it is recognised.
+  it("should throw CONFLICT in case of unique constraint violation", async () => {
     const { EventTypeRepository } = await import(
       "@calcom/features/eventtypes/repositories/eventTypeRepository"
     );
@@ -46,11 +47,9 @@ describe("duplicateHandler", () => {
       } as any;
     });
 
-    await expect(duplicateHandler({ ctx, input })).rejects.toThrow(
-      new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
-        message: "Error duplicating event type PrismaClientKnownRequestError: Unique constraint failed",
-      })
-    );
+    await expect(duplicateHandler({ ctx, input })).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "Unique constraint violation while creating a duplicate event.",
+    });
   });
 });

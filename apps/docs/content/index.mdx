@@ -1,26 +1,17 @@
 import { Callout } from "nextra/components";
 
-# Cal.diy Self-Hosting Documentation
+# Appoint Self-Hosting Documentation
 
 <Callout type="warning">
-  **Use at your own risk.** Cal.diy is the open source community edition of
-  Cal.com and it is intended for users who want to self-host their own Cal.diy
-  instance. **It is strictly recommended for personal, non-production use.**
-  Please review all installation and configuration steps carefully. Self-hosting
-  requires advanced knowledge of server administration, database management, and
-  securing sensitive data. Proceed only if you are comfortable with these
-  responsibilities.
-</Callout>
-
-<Callout type="important">
-  **For any commercial and enterprise-ready scheduling infrastructure, use
-  Cal.com**, not Cal.diy; hosted by us or get invited to on-prem enterprise
-  access here: https://cal.com/sales
+  Appoint is an independent open source project, based on Cal.diy 6.2.0. It is not affiliated with,
+  endorsed by or supported by Cal.com, Inc. Self-hosting requires knowledge of server administration,
+  database management and the handling of secrets. Review the installation and configuration steps
+  carefully, and keep backups.
 </Callout>
 
 ## Getting Started
 
-- [Installation](/installation) - Learn how to install and set up Cal.diy
+- [Installation](/installation) - Learn how to install and set up Appoint
 - [Database Migrations](/database-migrations) - Manage database schema changes
 - [Upgrading](/upgrading) - Keep your instance up to date
 - [Docker](/docker) - Deploy with Docker
@@ -28,7 +19,7 @@ import { Callout } from "nextra/components";
 
 ## Deployments
 
-Deploy Cal.diy on your preferred platform:
+Deploy Appoint on your preferred platform:
 
 - [AWS](/deployments/aws)
 - [Azure](/deployments/azure)
@@ -39,18 +30,16 @@ Deploy Cal.diy on your preferred platform:
 - [Render](/deployments/render)
 - [Vercel](/deployments/vercel)
 
-## Differences between Cal.diy and Cal.com
+## Differences between Appoint and Cal.com
 
-Cal.com is the commercial application running on app.cal.com. It's free to sign up and battle-tested with millions
-of monthly bookings by large organizations. Cal.diy is the new open source community edition which was spun out of Cal.com.
-Like any diy project, Cal.com, Inc. does not guarantee security and safety of the open source project. Cal.diy is
-community maintained and strictly recommended for personal, non-production use. Please use at your own risk.
-
-For any commercial usage, please visit Cal.com or request enterprise access to our on-prem hosting: https://cal.com/sales.
+Cal.com is the commercial product of Cal.com, Inc. Appoint continues Cal.diy, the MIT-licensed community
+edition that was spun out of it, as a project of its own. Features of the commercial product that were
+never part of the community edition are not part of Appoint either. Please do not turn to Cal.com with
+questions or issues about Appoint.
 
 Find all differences in features below (summarized):
 
-| Feature                                                        | Cal.diy | Cal.com |
+| Feature                                                        | Appoint | Cal.com |
 |--------------------------------------------------------------- |:-------:|:-------:|
 | **SCHEDULING & BOOKINGS**                                      |         |         |
 | Event Types                                                    |   ✅    |   ✅    |
@@ -83,7 +72,7 @@ Find all differences in features below (summarized):
 | Exchange Calendar                                              |   ✅    |   ✅    |
 | ICS Feed Calendar                                              |   ✅    |   ✅    |
 | **VIDEO & CONFERENCING**                                       |         |         |
-| Cal Video (Daily.co)                                           |   ✅    |   ✅    |
+| Appoint Video (Daily.co)                                           |   ✅    |   ✅    |
 | Zoom                                                           |   ✅    |   ✅    |
 | Google Meet                                                    |   ✅    |   ✅    |
 | Microsoft Teams                                                |   ✅    |   ✅    |
@@ -121,4 +110,3 @@ Find all differences in features below (summarized):
 | Delegation                                                     |   ❌    |   ✅    |
 | Workspace Platform                                             |   ❌    |   ✅    |
 | Admin Panel                                                    |   ❌    |   ✅    |
-|            |  [Install](/installation)  |[Sign up](https://cal.com/signup)|

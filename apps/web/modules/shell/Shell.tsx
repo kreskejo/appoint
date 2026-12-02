@@ -1,5 +1,6 @@
 "use client";
 
+import type { JSX } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import type { Dispatch, ReactElement, ReactNode, SetStateAction } from "react";
@@ -46,7 +47,7 @@ const Layout = (props: LayoutProps) => {
 
         <div className="flex flex-1" data-testid="dashboard-shell">
           {props.SidebarContainer ? (
-            cloneElement(props.SidebarContainer, { bannersHeight })
+            cloneElement(props.SidebarContainer as React.ReactElement<{ bannersHeight: number }>, { bannersHeight })
           ) : (
             <SideBarContainer bannersHeight={bannersHeight} />
           )}

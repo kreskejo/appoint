@@ -1,7 +1,7 @@
 import type { Locator, Page, PlaywrightTestArgs } from "@playwright/test";
 import { expect } from "@playwright/test";
-import type { createUsersFixture } from "playwright/fixtures/users";
-import { uuid } from "short-uuid";
+import type { createUsersFixture } from "./fixtures/users";
+import { v4 as uuid } from "uuid";
 
 import { fieldTypesConfigMap } from "@calcom/features/form-builder/fieldTypes";
 import { md } from "@calcom/lib/markdownIt";

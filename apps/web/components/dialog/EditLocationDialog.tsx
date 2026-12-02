@@ -1,8 +1,10 @@
+import type { JSX } from "react";
 import { ErrorMessage } from "@hookform/error-message";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { isValidPhoneNumber } from "libphonenumber-js/max";
 import { useEffect, useState } from "react";
 import { Controller, useForm, useWatch, useFormContext } from "react-hook-form";
+import type { FieldValues, Resolver } from "react-hook-form";
 import { z } from "zod";
 
 import type { EventLocationType, LocationObject } from "@calcom/app-store/locations";
@@ -153,9 +155,9 @@ export const EditLocationDialog = (props: ISetLocationDialog) => {
 
   const [isLocationUpdating, setIsLocationUpdating] = useState(false);
 
-  const locationFormMethods = useForm({
+  const locationFormMethods = useForm<FieldValues>({
     mode: "onSubmit",
-    resolver: zodResolver(locationFormSchema),
+    resolver: zodResolver(locationFormSchema) as unknown as Resolver<FieldValues>,
   });
 
   const selectedLocation = useWatch({

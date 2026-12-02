@@ -1,4 +1,4 @@
-import short from "short-uuid";
+import { createTranslator } from "short-uuid";
 import { v5 as uuidv5 } from "uuid";
 
 import { DailyLocationType } from "@calcom/app-store/constants";
@@ -19,7 +19,7 @@ import type { VideoCallData } from "@calcom/types/VideoApiAdapter";
 
 const log = logger.getSubLogger({ prefix: ["[features/conferencing/lib] videoClient"] });
 
-const translator = short();
+const translator = createTranslator();
 
 const getBusyVideoTimes = async (withCredentials: CredentialPayload[]) =>
   Promise.all((await getVideoAdapters(withCredentials)).map((c) => c?.getAvailability())).then((results) =>
@@ -188,30 +188,6 @@ const createMeetingWithCalVideo = async (calEvent: CalendarEvent) => {
   return videoAdapter?.createMeeting(calEvent);
 };
 
-export const createInstantMeetingWithCalVideo = async (endTime: string) => {
-  let dailyAppKeys: Awaited<ReturnType<typeof getDailyAppKeys>>;
-  try {
-    dailyAppKeys = await getDailyAppKeys();
-  } catch {
-    return;
-  }
-  const [videoAdapter] = await getVideoAdapters([
-    {
-      id: 0,
-      appId: CAL_VIDEO,
-      type: CAL_VIDEO_TYPE,
-      userId: null,
-      user: { email: "" },
-      teamId: null,
-      key: dailyAppKeys,
-      encryptedKey: null,
-      invalid: false,
-      delegationCredentialId: null,
-    },
-  ]);
-  return videoAdapter?.createInstantCalVideoRoom?.(endTime);
-};
-
 const getRecordingsOfCalVideoByRoomName = async (
   roomName: string
 ): Promise<GetRecordingsResponseSchema | undefined> => {
@@ -219,7 +195,7 @@ const getRecordingsOfCalVideoByRoomName = async (
   try {
     dailyAppKeys = await getDailyAppKeys();
   } catch {
-    console.error("Error: Cal video provider is not installed.");
+    console.error("Error: Appoint Video provider is not installed.");
     return;
   }
   const [videoAdapter] = await getVideoAdapters([
@@ -246,7 +222,7 @@ const getDownloadLinkOfCalVideoByRecordingId = async (
   try {
     dailyAppKeys = await getDailyAppKeys();
   } catch {
-    console.error("Error: Cal video provider is not installed.");
+    console.error("Error: Appoint Video provider is not installed.");
     return;
   }
   const [videoAdapter] = await getVideoAdapters([
@@ -271,7 +247,7 @@ const getAllTranscriptsAccessLinkFromRoomName = async (roomName: string) => {
   try {
     dailyAppKeys = await getDailyAppKeys();
   } catch {
-    console.error("Error: Cal video provider is not installed.");
+    console.error("Error: Appoint Video provider is not installed.");
     return;
   }
   const [videoAdapter] = await getVideoAdapters([
@@ -296,7 +272,7 @@ const getAllTranscriptsAccessLinkFromMeetingId = async (meetingId: string) => {
   try {
     dailyAppKeys = await getDailyAppKeys();
   } catch {
-    console.error("Error: Cal video provider is not installed.");
+    console.error("Error: Appoint Video provider is not installed.");
     return;
   }
   const [videoAdapter] = await getVideoAdapters([
@@ -321,7 +297,7 @@ const submitBatchProcessorTranscriptionJob = async (recordingId: string) => {
   try {
     dailyAppKeys = await getDailyAppKeys();
   } catch {
-    console.error("Error: Cal video provider is not installed.");
+    console.error("Error: Appoint Video provider is not installed.");
     return;
   }
   const [videoAdapter] = await getVideoAdapters([
@@ -358,7 +334,7 @@ const getTranscriptsAccessLinkFromRecordingId = async (recordingId: string) => {
   try {
     dailyAppKeys = await getDailyAppKeys();
   } catch {
-    console.error("Error: Cal video provider is not installed.");
+    console.error("Error: Appoint Video provider is not installed.");
     return;
   }
   const [videoAdapter] = await getVideoAdapters([
@@ -384,7 +360,7 @@ const checkIfRoomNameMatchesInRecording = async (roomName: string, recordingId: 
   try {
     dailyAppKeys = await getDailyAppKeys();
   } catch {
-    console.error("Error: Cal video provider is not installed.");
+    console.error("Error: Appoint Video provider is not installed.");
     return;
   }
   const [videoAdapter] = await getVideoAdapters([
@@ -410,7 +386,7 @@ const getCalVideoMeetingSessionsByRoomName = async (roomName: string) => {
   try {
     dailyAppKeys = await getDailyAppKeys();
   } catch (e) {
-    console.error("Error: Cal video provider is not installed.");
+    console.error("Error: Appoint Video provider is not installed.");
     return { data: [] };
   }
   const [videoAdapter] = await getVideoAdapters([

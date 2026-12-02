@@ -19,7 +19,7 @@ async function sendVerificationLogin(email: string, username: string, t: (key: s
     email: email.toLowerCase(),
     username: username.toLowerCase(),
     redirect: false,
-    callbackUrl: WEBAPP_URL || "https://app.cal.com",
+    callbackUrl: WEBAPP_URL || "http://localhost:3000",
   })
     .then(() => {
       showToast(t("verification_email_sent"), "success");

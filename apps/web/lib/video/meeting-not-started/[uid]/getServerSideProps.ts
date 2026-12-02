@@ -21,10 +21,13 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
     return redirect;
   }
 
-  const bookingObj = Object.assign({}, booking, {
+  // The page shows the title and the start time. Nothing else of the booking (attendees, organizer address,
+  // answers, metadata) is sent to the visitor.
+  const bookingObj = {
+    title: booking.title,
     startTime: booking.startTime.toString(),
     endTime: booking.endTime.toString(),
-  });
+  };
 
   return {
     props: {

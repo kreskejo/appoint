@@ -33,6 +33,11 @@ const http = (function () {
     setAuthorizationHeader: (accessToken: string) => {
       instance.defaults.headers.common["Authorization"] = `Bearer ${accessToken}`;
     },
+    // The instance is shared by every atom on the page. When the embedding app signs its user out the
+    // credential has to go, or the atoms keep acting as the previous user.
+    clearAuthorizationHeader: () => {
+      delete instance.defaults.headers.common["Authorization"];
+    },
     getAuthorizationHeader: () => {
       return instance.defaults.headers.common?.["Authorization"]?.toString() ?? "";
     },

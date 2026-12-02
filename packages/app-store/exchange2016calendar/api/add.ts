@@ -5,6 +5,8 @@ import { symmetricEncrypt } from "@calcom/lib/crypto";
 import logger from "@calcom/lib/logger";
 import { defaultHandler } from "@calcom/lib/server/defaultHandler";
 import { defaultResponder } from "@calcom/lib/server/defaultResponder";
+import { HttpError } from "@calcom/lib/http-error";
+import { logBlockedSSRFAttempt, validateUrlForSSRF } from "@calcom/lib/ssrfProtection";
 import prisma from "@calcom/prisma";
 
 import getInstalledAppPath from "../../_utils/getInstalledAppPath";
@@ -20,6 +22,12 @@ const bodySchema = z
 
 async function postHandler(req: NextApiRequest, res: NextApiResponse) {
   const body = bodySchema.parse(req.body);
+  // The server connects to this URL with the given credentials, so it must pass the SSRF rules
+  const validation = await validateUrlForSSRF(body.url);
+  if (!validation.isValid) {
+    logBlockedSSRFAttempt(body.url, validation.error ?? "blocked", { source: "exchange" });
+    throw new HttpError({ statusCode: 400, message: "This Exchange server URL is not allowed" });
+  }
   // Get user
   const user = await prisma.user.findFirstOrThrow({
     where: {

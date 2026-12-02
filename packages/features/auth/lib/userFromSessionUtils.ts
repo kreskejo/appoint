@@ -6,6 +6,7 @@ import { ErrorWithCode } from "@calcom/lib/errors";
 import logger from "@calcom/lib/logger";
 import { safeStringify } from "@calcom/lib/safeStringify";
 import prisma from "@calcom/prisma";
+import { UserPermissionRole } from "@calcom/prisma/enums";
 import { teamMetadataSchema, userMetadata } from "@calcom/prisma/zod-utils";
 import type { GetServerSidePropsContext, NextApiRequest } from "next";
 import type { Session } from "next-auth";
@@ -86,6 +87,9 @@ async function getUserFromSession(ctx: SessionContext, session: Maybe<Session>) 
     locale,
     defaultBookerLayouts: userMetaData?.defaultBookerLayouts || null,
     requiresBookerEmailVerification: user.requiresBookerEmailVerification,
+    // Handlers decide on `ctx.user.role`. An admin whose session does not meet the admin requirements
+    // (INACTIVE_ADMIN: weak password or no 2FA) acts as a regular user until they are met.
+    role: session.user.role === "INACTIVE_ADMIN" ? UserPermissionRole.USER : user.role,
   };
 }
 

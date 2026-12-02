@@ -2,4 +2,3 @@
 // import "../globals.css";
 
 export { BookerWebWrapper as Booker } from "./BookerWebWrapper";
-export * from "../types";

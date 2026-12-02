@@ -68,17 +68,4 @@ export function getDecoyBooking(uid: string): DecoyBookingData | null {
   }
 }
 
-/**
- * Removes decoy booking data from sessionStorage
- * @param uid - The booking uid
- */
-export function removeDecoyBooking(uid: string): void {
-  if (!uid) {
-    return;
-  }
-
-  const storageKey = getStorageKey(uid);
-  sessionStorage.removeItem(storageKey);
-}
-
 export type { DecoyBookingData };

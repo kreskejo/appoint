@@ -1,4 +1,4 @@
-import type { GroupBase, SelectComponentsConfig, MenuPlacement } from "react-select";
+import type { GroupBase, MenuPlacement, Props, SelectComponentsConfig } from "react-select";
 
 import { InputComponent, OptionComponent, ControlComponent } from "./components";
 
@@ -12,7 +12,7 @@ export const getReactSelectProps = <
 }: {
   components: SelectComponentsConfig<Option, IsMulti, Group>;
   menuPlacement?: MenuPlacement;
-}) => {
+}): Pick<Props<Option, IsMulti, Group>, "menuPlacement" | "components" | "unstyled"> => {
   return {
     menuPlacement,
     components: {

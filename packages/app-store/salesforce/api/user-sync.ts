@@ -11,7 +11,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const { instanceUrl, orgId: sfdcOrgId, salesforceUserId, email, changedFields, timestamp } = req.body;
+  const { instanceUrl, orgId: sfdcOrgId, salesforceUserId, email, changedFields, timestamp } = req.body ?? {};
+
+  // The endpoint is called without credentials. It therefore gives every caller the same answer and
+  // keeps what it found (known instance, matching org, member of the team) in the server log only;
+  // different answers would let anyone test e-mail addresses for team membership.
+  const acknowledged = () => res.status(200).json({ success: true });
+  if (typeof instanceUrl !== "string" || typeof sfdcOrgId !== "string" || typeof email !== "string") {
+    return res.status(400).json({ error: "Invalid request" });
+  }
 
   log.info("Received user sync request", {
     instanceUrl,
@@ -32,19 +40,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (!credential) {
     log.error(`No credential found for ${instanceUrl}`);
-    return res.status(400).json({ error: "Invalid instance URL" });
+    return acknowledged();
   }
 
   if (!credential?.teamId) {
     log.error(`Missing teamId for credential ${credential.id}`);
-    return res.status(400).json({ error: "Invalid credential ID" });
+    return acknowledged();
   }
 
   const salesforceCredentialId = (credential.key as { id?: string } | null)?.id;
 
   if (!salesforceCredentialId) {
     log.error(`Missing SFDC id for credential ${credential.id}`);
-    return res.status(400).json({ error: "Invalid credential ID" });
+    return acknowledged();
   }
 
   let storedSfdcOrgId: string | undefined;
@@ -52,12 +60,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     storedSfdcOrgId = new URL(salesforceCredentialId).pathname.split("/")[2];
   } catch {
     log.error(`Invalid SFDC credential URL format for credential ${credential.id}`);
-    return res.status(400).json({ error: "Invalid credential format" });
+    return acknowledged();
   }
 
   if (storedSfdcOrgId !== sfdcOrgId) {
     log.error(`Mismatched orgId ${sfdcOrgId} for credential ${credential.id}`);
-    return res.status(400).json({ error: "Invalid org ID" });
+    return acknowledged();
   }
 
   const userRepository = new UserRepository(prisma);
@@ -68,7 +76,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (!user) {
     log.error(`User not found for email ${email} and teamId ${credential.teamId}`);
-    return res.status(400).json({ error: "Invalid user" });
+    return acknowledged();
   }
 
   return res.status(200).json({ success: true });

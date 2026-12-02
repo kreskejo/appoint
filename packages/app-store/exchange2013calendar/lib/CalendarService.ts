@@ -21,6 +21,7 @@ import {
 } from "ews-javascript-api";
 
 import { symmetricDecrypt } from "@calcom/lib/crypto";
+import { assertExchangeUrlAllowed, SsrfSafeEwsXhrApi } from "../../_utils/ssrfSafeEwsXhrApi";
 // Probably don't need
 // import { CALENDAR_INTEGRATIONS_TYPES } from "@calcom/lib/integrations/calendar/constants/generals";
 import logger from "@calcom/lib/logger";
@@ -232,7 +233,11 @@ class ExchangeCalendarService implements Calendar {
   private getExchangeService(): ExchangeService {
     const exch1 = new ExchangeService(this.exchangeVersion);
     exch1.Credentials = new WebCredentials(this.credentials.username, this.credentials.password);
+    // The URL was typed in by the user: refuse internal targets, and send through a client that
+    // checks the address it connects to and has a timeout.
+    assertExchangeUrlAllowed(this.url);
     exch1.Url = new Uri(this.url);
+    exch1.XHRApi = new SsrfSafeEwsXhrApi() as unknown as ExchangeService["XHRApi"];
     return exch1;
   }
 }

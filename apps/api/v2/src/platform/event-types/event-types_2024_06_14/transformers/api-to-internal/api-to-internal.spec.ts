@@ -1021,3 +1021,33 @@ describe("transformRecurrenceApiToInternal", () => {
     expect(result).toEqual(expectedOutput);
   });
 });
+
+describe("booking field labels and HTML", () => {
+  const booleanField = (label: string) =>
+    ({ type: "boolean", slug: "agree", label, required: false }) as unknown as Parameters<
+      typeof transformBookingFieldsApiToInternal
+    >[0][number];
+
+  it("refuses a label with HTML markup", () => {
+    for (const label of [
+      `<style onload="alert(1)"></style>`,
+      `I agree<img src=x onerror=alert(1)>`,
+      `</p><script>alert(1)</script>`,
+      `<!-- x -->`,
+    ]) {
+      expect(() => transformBookingFieldsApiToInternal([booleanField(label)])).toThrow(
+        "label must not contain HTML tags"
+      );
+    }
+  });
+
+  it("keeps markdown and text with comparison signs, and escapes what it stores as HTML", () => {
+    const [field] = transformBookingFieldsApiToInternal([
+      booleanField(`I accept the [terms](https://example.com/terms) & am > 18 and < 99 "years"`),
+    ]) as { label: string; labelAsSafeHtml: string }[];
+    expect(field.label).toBe(`I accept the [terms](https://example.com/terms) & am > 18 and < 99 "years"`);
+    expect(field.labelAsSafeHtml).toBe(
+      `<p>I accept the [terms](https://example.com/terms) &amp; am &gt; 18 and &lt; 99 &quot;years&quot;</p>\n`
+    );
+  });
+});

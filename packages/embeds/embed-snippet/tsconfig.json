@@ -3,10 +3,10 @@
   "compilerOptions": {
     "jsx": "react",
     "target": "ES2015",
-    "baseUrl": ".",
     "module": "ESNext",
     "declaration": true,
     "outDir": "dist",
+    "rootDir": "./src",
     "paths": {
       "@calcom/embed-core": ["../embed-core/src"],
       "@calcom/embed-react": ["../embed-react/src"]

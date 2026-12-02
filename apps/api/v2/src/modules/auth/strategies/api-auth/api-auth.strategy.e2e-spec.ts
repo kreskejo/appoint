@@ -97,9 +97,14 @@ describe("ApiAuthStrategy", () => {
     oAuthClientRepositoryFixture = new OAuthClientRepositoryFixture(module);
     profilesRepositoryFixture = new ProfileRepositoryFixture(module);
     membershipRepositoryFixture = new MembershipRepositoryFixture(module);
-    organization = await teamRepositoryFixture.create({ name: `api-auth-organization-1-${randomString()}` });
+    // The strategy treats a team as the request's organization only when it is one.
+    organization = await teamRepositoryFixture.create({
+      name: `api-auth-organization-1-${randomString()}`,
+      isOrganization: true,
+    });
     organizationTwo = await teamRepositoryFixture.create({
       name: `api-auth-organization-2-${randomString()}`,
+      isOrganization: true,
     });
 
     validApiKeyUser = await userRepositoryFixture.create({
@@ -200,6 +205,39 @@ describe("ApiAuthStrategy", () => {
       expect(user).toBeDefined();
       expect(user?.id).toEqual(validApiKeyUser.id);
       expect(mockRequest.organizationId).toEqual(organizationTwo.id);
+    });
+
+    it("should not make an ordinary team the organization of a team api key, nor accept its OAuth client", async () => {
+      const team = await teamRepositoryFixture.create({ name: `api-auth-plain-team-${randomString()}` });
+      try {
+        const expiresAt = new Date();
+        expiresAt.setDate(expiresAt.getDate() + 1);
+        const { keyString } = await apiKeysRepositoryFixture.createApiKey(validApiKeyUser.id, expiresAt, team.id);
+
+        const keyRequest = createRequest() as ApiAuthGuardRequest;
+        keyRequest.organizationId = null;
+        const user = await strategy.apiKeyStrategy(keyString, keyRequest);
+        expect(user?.id).toEqual(validApiKeyUser.id);
+        expect(keyRequest.organizationId).toBeNull();
+
+        await membershipRepositoryFixture.create({
+          user: { connect: { id: validOAuthUser.id } },
+          team: { connect: { id: team.id } },
+          role: "OWNER",
+          accepted: true,
+        });
+        const teamClient = await oAuthClientRepositoryFixture.create(
+          team.id,
+          { logo: "logo-url", name: "team client", redirectUris: ["http://localhost:3000"], permissions: 32 },
+          "secret"
+        );
+        const clientRequest = createRequest() as ApiAuthGuardRequest;
+        await expect(
+          strategy.oAuthClientStrategy(teamClient.id, teamClient.secret, clientRequest)
+        ).rejects.toThrow("does not belong to an organization");
+      } finally {
+        await teamRepositoryFixture.delete(team.id);
+      }
     });
 
     it("should return user associated with valid OAuth client", async () => {

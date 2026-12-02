@@ -13,6 +13,10 @@ import { decodeOAuthState } from "../../_utils/oauth/decodeOAuthState";
 const log = logger.getSubLogger({ prefix: [`[[intercom/api/callback]`] });
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  const state = decodeOAuthState(req);
+  if (!state) {
+    return res.status(401).json({ message: "Invalid OAuth state" });
+  }
   const { code } = req.query;
 
   if (code && typeof code !== "string") {
@@ -84,8 +88,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     JSON.stringify({ access_token: responseBody.access_token, admin_id: adminId }),
     req
   );
-
-  const state = decodeOAuthState(req);
 
   res.redirect(
     getSafeRedirectUrl(`${WEBAPP_URL}/apps/installed/automation?hl=intercom`) ??

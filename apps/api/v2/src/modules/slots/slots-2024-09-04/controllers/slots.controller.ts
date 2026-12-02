@@ -317,11 +317,13 @@ export class SlotsController_2024_09_04 {
     description: `<Note>Please make sure to pass in the cal-api-version header value as mentioned in the Headers section. Not passing the correct value will default to an older version of this endpoint.</Note>`,
   })
   @HttpCode(HttpStatus.OK)
+  @UseGuards(OptionalApiAuthGuard)
   async updateReservedSlot(
     @Body() body: ReserveSlotInput_2024_09_04,
-    @Param("uid") uid: string
+    @Param("uid") uid: string,
+    @GetOptionalUser() user: AuthOptionalUser
   ): Promise<ReserveSlotOutputResponse_2024_09_04> {
-    const reservedSlot = await this.slotsService.updateReservedSlot(body, uid);
+    const reservedSlot = await this.slotsService.updateReservedSlot(body, uid, user?.id);
 
     return {
       status: SUCCESS_STATUS,

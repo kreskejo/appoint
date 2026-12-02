@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@calcom/prisma";
 import { BookingStatus } from "@calcom/prisma/enums";
 import { ErrorCode } from "@calcom/lib/errorCodes";
 
+import { mergeBookingSeats } from "../reschedule/owner/combineTwoSeatedBookings";
 import { addSeatToBooking } from "./createNewSeat";
 
 // Track resources to clean up
@@ -28,37 +29,111 @@ async function clearTestData() {
 
 describe("createNewSeat Race Condition Prevention (Integration)", () => {
   beforeAll(async () => {
-    // Use existing seed user
-    const testUser = await prisma.user.findFirstOrThrow({
-      where: { email: "member0-acme@example.com" },
+    // Own user and event type, so the test needs no seed data and shares nothing with other tests.
+    const run = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const testUser = await prisma.user.create({
+      data: { email: `seat-race-${run}@example.com`, username: `seat-race-${run}` },
     });
     testUserId = testUser.id;
 
-    // Find or create a test event type with seats
-    let eventType = await prisma.eventType.findFirst({
-      where: {
+    const eventType = await prisma.eventType.create({
+      data: {
+        title: "Seated Test Event",
+        slug: `seated-test-event-${run}`,
+        length: 30,
         userId: testUserId,
-        seatsPerTimeSlot: { not: null },
+        seatsPerTimeSlot: 2,
+        seatsShowAttendees: false,
       },
     });
-
-    if (!eventType) {
-      eventType = await prisma.eventType.create({
-        data: {
-          title: "Seated Test Event",
-          slug: `seated-test-event-${Date.now()}`,
-          length: 30,
-          userId: testUserId,
-          seatsPerTimeSlot: 2,
-          seatsShowAttendees: false,
-        },
-      });
-    }
     testEventTypeId = eventType.id;
+  });
+
+  afterAll(async () => {
+    await clearTestData();
+    await prisma.eventType.deleteMany({ where: { id: testEventTypeId } });
+    await prisma.user.deleteMany({ where: { id: testUserId } });
   });
 
   afterEach(async () => {
     await clearTestData();
+  });
+
+  it("commits only one of two owner merges competing for the final seat", async () => {
+    const bookings = [];
+    for (let i = 0; i < 3; i++) {
+      const uid = `merge-${crypto.randomUUID()}`;
+      const booking = await prisma.booking.create({
+        data: {
+          uid,
+          eventTypeId: testEventTypeId,
+          title: "Merge",
+          startTime: new Date(),
+          endTime: new Date(),
+          status: BookingStatus.ACCEPTED,
+        },
+      });
+      createdBookingIds.push(booking.id);
+      await addSeatToBooking({
+        bookingId: booking.id,
+        bookingUid: uid,
+        bookingStatus: booking.status,
+        seatsPerTimeSlot: 2,
+        attendee: { email: `${uid}@example.test`, name: "Guest", timeZone: "UTC", locale: "en" },
+        seatData: {},
+      });
+      bookings.push(booking);
+    }
+    const [first, second, target] = bookings;
+    const outcomes = await Promise.allSettled([
+      mergeBookingSeats(first.id, target.id),
+      mergeBookingSeats(second.id, target.id),
+    ]);
+    expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
+    expect(outcomes.find((outcome) => outcome.status === "rejected")).toMatchObject({
+      reason: { statusCode: 409, message: ErrorCode.NotEnoughAvailableSeats },
+    });
+    expect(await prisma.bookingSeat.count({ where: { bookingId: target.id } })).toBe(2);
+    const sources = await prisma.booking.findMany({
+      where: { id: { in: [first.id, second.id] } },
+      select: { status: true, _count: { select: { seatsReferences: true, attendees: true } } },
+    });
+    expect(sources).toEqual(
+      expect.arrayContaining([
+        { status: BookingStatus.CANCELLED, _count: { seatsReferences: 0, attendees: 0 } },
+        { status: BookingStatus.ACCEPTED, _count: { seatsReferences: 1, attendees: 1 } },
+      ])
+    );
+  });
+
+  it("keeps the seat reference when its owner is already listed as a guest at the target", async () => {
+    const email = `${crypto.randomUUID()}@example.test`;
+    const bookings = [];
+    for (let i = 0; i < 2; i++) {
+      const booking = await prisma.booking.create({
+        data: {
+          uid: crypto.randomUUID(),
+          eventTypeId: testEventTypeId,
+          title: "Merge",
+          startTime: new Date(),
+          endTime: new Date(),
+          status: BookingStatus.ACCEPTED,
+          attendees: { create: { email, name: "Guest", timeZone: "UTC" } },
+        },
+        include: { attendees: true },
+      });
+      createdBookingIds.push(booking.id);
+      bookings.push(booking);
+    }
+    const [source, target] = bookings;
+    const seat = await prisma.bookingSeat.create({
+      data: { bookingId: source.id, attendeeId: source.attendees[0].id, referenceUid: crypto.randomUUID() },
+    });
+    await mergeBookingSeats(source.id, target.id);
+    expect(
+      await prisma.bookingSeat.findUniqueOrThrow({ where: { referenceUid: seat.referenceUid } })
+    ).toMatchObject({ bookingId: target.id, attendeeId: target.attendees[0].id });
+    expect(await prisma.attendee.count({ where: { bookingId: target.id } })).toBe(1);
   });
 
   it("should prevent overbooking when concurrent requests race for the last seat", async () => {

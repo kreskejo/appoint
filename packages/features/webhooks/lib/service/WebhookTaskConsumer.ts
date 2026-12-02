@@ -10,7 +10,6 @@ import type { ILogger } from "../interface/infrastructure";
 import type { IWebhookService } from "../interface/services";
 import type {
   BookingWebhookTaskPayload,
-  PaymentWebhookTaskPayload,
   WebhookTaskPayload,
 } from "../types/webhookTask";
 

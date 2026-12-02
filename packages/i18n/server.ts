@@ -1,4 +1,6 @@
 import { createInstance } from "i18next";
+
+import { i18nDefaultVariables } from "./brand";
 import type { i18n as I18nInstance } from "i18next";
 
 const { i18n } = require("@calcom/i18n/next-i18next.config");
@@ -73,6 +75,7 @@ export const getTranslation = async (locale: string, ns: string) => {
       },
     },
     fallbackLng: "en",
+    interpolation: { defaultVariables: i18nDefaultVariables },
   });
 
   // Cache the i18n instance

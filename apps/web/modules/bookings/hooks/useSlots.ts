@@ -74,6 +74,14 @@ const useQuickAvailabilityChecks = ({
 
 export type UseSlotsReturnType = ReturnType<typeof useSlots>;
 
+// Once per page is enough: after the first reservation the cookie is there. Where the browser withholds the
+// cookie altogether (an embed on another site), asking again would change nothing either.
+let scheduleRefetchedAfterFirstReservation = false;
+
+function hasReservationCookie(): boolean {
+  return typeof document !== "undefined" && /(?:^|;\s*)uid=/.test(document.cookie);
+}
+
 export const useSlots = (event: { id: number; length: number } | null) => {
   const selectedDuration = useBookerStoreContext((state) => state.selectedDuration);
   const searchParams = useCompatSearchParams();
@@ -88,14 +96,26 @@ export const useSlots = (event: { id: number; length: number } | null) => {
       shallow
     );
   const [slotReservationId, setSlotReservationId] = useSlotReservationId();
+  const utils = trpc.useUtils();
   const reserveSlotMutation = trpc.viewer.slots.reserveSlot.useMutation({
     trpc: {
       context: {
         skipBatch: true,
       },
     },
-    onSuccess: (data) => {
+    onMutate: () => ({ hadReservationCookie: hasReservationCookie() }),
+    onSuccess: (data, _input, context) => {
       setSlotReservationId(data.uid);
+      // The server tells this browser's reservations from other people's by the `uid` cookie, and the first
+      // reservation is what sets it. A schedule requested before that arrives without the cookie, sees the
+      // slot that was just reserved here as taken by someone else and leaves it out. The slot the visitor
+      // picked a moment ago would then stay "no longer available". So the schedule is asked for once more,
+      // now with the cookie. A request that is still under way is given up first: asking again while one
+      // is running would only wait for that one, and it is the one sent without the cookie.
+      if (!context?.hadReservationCookie && !scheduleRefetchedAfterFirstReservation) {
+        scheduleRefetchedAfterFirstReservation = true;
+        utils.viewer.slots.getSchedule.cancel().then(() => utils.viewer.slots.getSchedule.invalidate());
+      }
     },
   });
   const removeSelectedSlot = trpc.viewer.slots.removeSelectedSlotMark.useMutation({

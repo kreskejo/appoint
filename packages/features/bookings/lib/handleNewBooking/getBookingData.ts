@@ -1,4 +1,4 @@
-import { OrganizerDefaultConferencingAppType } from "@calcom/app-store/locations";
+import type { LocationObject } from "@calcom/app-store/locations";
 import dayjs from "@calcom/dayjs";
 import { getCalEventResponses } from "@calcom/features/bookings/lib/getCalEventResponses";
 import { ErrorCode } from "@calcom/lib/errorCodes";
@@ -7,8 +7,10 @@ import type { EventTypeCustomInput } from "@calcom/prisma/client";
 import type z from "zod";
 import { bookingCreateSchemaLegacyPropsForApi } from "../bookingCreateBodySchema";
 import type { TgetBookingDataSchema } from "../getBookingDataSchema";
+import { assertBookingInputWithinLimits } from "./bookingInputLimits";
 import type { getEventTypeResponse } from "./getEventTypesFromDB";
 import { handleCustomInputs } from "./handleCustomInputs";
+import { resolveBookerLocation } from "./resolveBookerLocation";
 
 type ReqBodyWithEnd = TgetBookingDataSchema & { end: string };
 
@@ -17,12 +19,22 @@ const _getBookingData = async <T extends z.ZodType>({
   reqBody,
   eventType,
   schema,
+  allowUnlistedLocation = false,
 }: {
   reqBody: Record<string, any>;
   eventType: getEventTypeResponse;
   schema: T;
+  /** Set by trusted callers only (never from the request body): keeps a location the event type does not offer. */
+  allowUnlistedLocation?: boolean;
 }) => {
-  const parsedBody = await schema.parseAsync(reqBody);
+  // Bound the raw input first: the schema below already runs field validators over it.
+  if (reqBody && typeof reqBody === "object") {
+    assertBookingInputWithinLimits(reqBody);
+  }
+  const parsedBody = (await schema.parseAsync(reqBody)) as TgetBookingDataSchema;
+  assertBookingInputWithinLimits(parsedBody as Record<string, unknown>);
+  // A dynamic group event has no event type of its own, hence no location an organizer configured.
+  const eventLocations = eventType.isDynamic ? [] : ((eventType.locations ?? []) as LocationObject[]);
   const parsedBodyWithEnd = (body: TgetBookingDataSchema): body is ReqBodyWithEnd => {
     // Use the event length to auto-set the event end time.
     if (!Object.prototype.hasOwnProperty.call(body, "end")) {
@@ -43,7 +55,11 @@ const _getBookingData = async <T extends z.ZodType>({
       name: reqBodyWithLegacyProps.name,
       email: reqBodyWithLegacyProps.email,
       guests: reqBodyWithLegacyProps.guests,
-      location: reqBodyWithLegacyProps.location || "",
+      location: resolveBookerLocation({
+        location: { value: reqBodyWithLegacyProps.location || "", optionValue: "" },
+        eventLocations,
+        allowUnlistedLocation,
+      }),
       smsReminderNumber: reqBodyWithLegacyProps.smsReminderNumber,
       notes: reqBodyWithLegacyProps.notes,
       rescheduleReason: reqBodyWithLegacyProps.rescheduleReason,
@@ -65,16 +81,13 @@ const _getBookingData = async <T extends z.ZodType>({
       responses,
       seatsEnabled: !!eventType.seatsPerTimeSlot,
     });
-  // Extract location value, but ignore optionValue when location is organizer's default app
-  let locationValue = "";
-  if (responses.location) {
-    const locationType = responses.location.value;
-    if (locationType === OrganizerDefaultConferencingAppType) {
-      locationValue = locationType;
-    } else {
-      locationValue = responses.location.optionValue || locationType || "";
-    }
-  }
+  // The booker may only choose among the locations the event type offers (see resolveBookerLocation).
+  // optionValue is ignored when the location is the organizer's default app.
+  const locationValue = resolveBookerLocation({
+    location: responses.location,
+    eventLocations,
+    allowUnlistedLocation,
+  });
 
   return {
     ...parsedBody,

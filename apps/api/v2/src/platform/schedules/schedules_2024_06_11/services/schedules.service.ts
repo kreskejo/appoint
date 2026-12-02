@@ -53,7 +53,8 @@ export class SchedulesService_2024_06_11 {
 
     const defaultSchedule = await this.schedulesRepository.getScheduleById(user.defaultScheduleId);
 
-    if (!defaultSchedule) return null;
+    // defaultScheduleId is only a number on the user row; never hand out a schedule of another user.
+    if (!defaultSchedule || defaultSchedule.userId !== userId) return null;
     return this.outputSchedulesService.getResponseSchedule(defaultSchedule);
   }
 

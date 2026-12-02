@@ -28,7 +28,6 @@ vi.mock("@calcom/trpc/server/routers/viewer/bookings/addGuests.handler", async (
   };
 });
 
-import type { BookingAttendeesRemoveServiceDeps } from "./BookingAttendeesRemoveService";
 import { BookingAttendeesRemoveService } from "./BookingAttendeesRemoveService";
 
 const createdBookingIds: number[] = [];

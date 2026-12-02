@@ -72,7 +72,7 @@ const EventTypeConferencingAppSettings = ({ eventType, slug }: { eventType: TEve
   const locationsQuery = trpc.viewer.apps.locationOptions.useQuery({});
   const { t } = useLocale();
 
-  const SkeletonLoader = () => {
+  const renderSkeletonLoader = () => {
     return (
       <SkeletonContainer>
         <SkeletonText className="my-2 h-8 w-full" />
@@ -83,7 +83,7 @@ const EventTypeConferencingAppSettings = ({ eventType, slug }: { eventType: TEve
   return (
     <QueryCell
       query={locationsQuery}
-      customLoader={<SkeletonLoader />}
+      customLoader={renderSkeletonLoader()}
       success={({ data }) => {
         let updatedEventType: TEventType & {
           locationOptions?: TLocationOptions;

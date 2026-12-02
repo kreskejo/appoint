@@ -26,6 +26,17 @@ export const bulkUpdateToDefaultAvailabilityHandler = async ({
     });
   }
 
+  if (selectedDefaultScheduleId) {
+    // Only one of the caller's own schedules may be attached to their event types.
+    const ownSchedule = await prisma.schedule.findFirst({
+      where: { id: selectedDefaultScheduleId, userId: ctx.user.id },
+      select: { id: true },
+    });
+    if (!ownSchedule) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "The schedule is not owned by you" });
+    }
+  }
+
   return await prisma.eventType.updateMany({
     where: {
       id: {

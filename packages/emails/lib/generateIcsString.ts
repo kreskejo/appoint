@@ -8,15 +8,8 @@ import { getVideoCallUrlFromCalEvent } from "@calcom/lib/CalEventParser";
 import { ORGANIZER_EMAIL_EXEMPT_DOMAINS } from "@calcom/lib/constants";
 import { ErrorCode } from "@calcom/lib/errorCodes";
 import { ErrorWithCode } from "@calcom/lib/errors";
+import { sanitizeIcsParamValue } from "@calcom/lib/sanitizeIcsParamValue";
 import type { CalendarEvent, Person } from "@calcom/types/Calendar";
-
-export enum BookingAction {
-  Create = "create",
-  Cancel = "cancel",
-  Reschedule = "reschedule",
-  RequestReschedule = "request_reschedule",
-  LocationChange = "location_change",
-}
 
 export type ICSCalendarEvent = Pick<
   CalendarEvent,
@@ -82,15 +75,15 @@ const generateIcsString = ({
     title: event.title,
     description: getRichDescription(event, t),
     organizer: {
-      name: event.organizer.name,
+      name: sanitizeIcsParamValue(event.organizer.name),
       ...(event.hideOrganizerEmail && !isOrganizerExempt
-        ? { email: "no-reply@cal.com" }
+        ? { email: "no-reply@example.com" }
         : { email: event.organizer.email }),
     },
     ...{ recurrenceRule },
     attendees: [
       ...event.attendees.map((attendee: Person) => ({
-        name: attendee.name,
+        name: sanitizeIcsParamValue(attendee.name),
         email: attendee.email,
         partstat,
         role: icsRole,
@@ -98,7 +91,7 @@ const generateIcsString = ({
       })),
       ...(event.team?.members
         ? event.team?.members.map((member: Person) => ({
-            name: member.name,
+            name: sanitizeIcsParamValue(member.name),
             email: member.email,
             partstat,
             role: icsRole,

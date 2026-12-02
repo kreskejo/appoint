@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { Dispatch, SetStateAction } from "react";
 import { useForm } from "react-hook-form";
+import type { Resolver } from "react-hook-form";
 import { z } from "zod";
 
 import type { EventLocationType } from "@calcom/app-store/locations";
@@ -42,7 +43,7 @@ export function AppSetDefaultLinkDialog({
   const form = useForm<LocationTypeSetLinkDialogFormProps>({
     resolver: zodResolver(
       z.object({ link: z.string().regex(new RegExp(eventLocationTypeOptions?.urlRegExp ?? "")) })
-    ),
+    ) as unknown as Resolver<LocationTypeSetLinkDialogFormProps>,
   });
 
   return (

@@ -27,38 +27,32 @@ const processDate = (
     .toLocaleString(language, { dateStyle: "full", timeZone })}`;
 };
 
-export const parseDate = (
-  date: string | null | Dayjs,
-  language: string,
-  timeZone: string,
-  options?: ExtraOptions
-) => {
-  if (!date) return ["No date"];
-  return processDate(date, language, timeZone, options);
-};
-
-const timeOptions: Intl.DateTimeFormatOptions = {
-  hour12: true,
-  hourCycle: "h12",
-  hour: "numeric",
-  minute: "numeric",
-};
-
-const dateOptions: Intl.DateTimeFormatOptions = {
-  weekday: "long",
-  year: "numeric",
-  month: "long",
-  day: "numeric",
-};
-
 export const parseDateTimeWithTimeZone = (
   date: Date,
   language: string,
   timezone: string,
   options?: ExtraOptions
 ): string => {
-  timeOptions.timeZone = timezone;
-  dateOptions.timeZone = timezone;
+  // Build the formatting options fresh for every call. Sharing a single
+  // module-level options object across calls leaks timezone and time-format
+  // state: a 24h-format call deletes `hour12`/sets `hourCycle: "h24"` on the
+  // shared object, so a later default call silently formats in 24h, and under
+  // concurrent server rendering two calls race on the shared `timeZone`.
+  const timeOptions: Intl.DateTimeFormatOptions = {
+    hour12: true,
+    hourCycle: "h12",
+    hour: "numeric",
+    minute: "numeric",
+    timeZone: timezone,
+  };
+
+  const dateOptions: Intl.DateTimeFormatOptions = {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    timeZone: timezone,
+  };
 
   if (options?.withDefaultTimeFormat) {
     timeOptions.hourCycle = "h12";
@@ -94,20 +88,21 @@ export const parseRecurringDates = (
   },
   language: string
 ): [string[], Date[]] => {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { count, ...restRecurringEvent } = recurringEvent || {};
+  const zone = recurringEvent?.tzid || timeZone;
+  const start = dayjs(startDate).tz(zone);
+  const wallTimeFormat = "YYYY-MM-DDTHH:mm:ss.SSS";
+  // RRule iterates calendar fields. Represent them in UTC until each occurrence
+  // is converted to an instant in the recurrence's time zone.
   const rule = new RRule({
-    ...restRecurringEvent,
+    ...recurringEvent,
+    tzid: undefined,
     count: recurringCount,
-    dtstart: new Date(dayjs(startDate).valueOf()),
+    dtstart: start.utc(true).toDate(),
+    until: recurringEvent?.until && dayjs(recurringEvent.until).tz(zone).utc(true).toDate(),
   });
-
-  const startUtcOffset = dayjs(startDate).utcOffset();
-  // UTC still need to have DST applied, rrule does not do this.
-  const times = rule.all().map((t) => {
-    // applying the DST offset.
-    return dayjs.utc(t).add(startUtcOffset - dayjs(t).utcOffset(), "minute");
-  });
+  const times = rule
+    .all()
+    .map((date, index) => (index === 0 ? start : dayjs.tz(dayjs.utc(date).format(wallTimeFormat), zone)));
   const dateStrings = times.map((t) => {
     // finally; show in local timeZone again
     return processDate(t.tz(timeZone), language, timeZone, { selectedTimeFormat, withDefaultTimeFormat });

@@ -17,7 +17,6 @@ const handleSeats = async (
     eventType,
     reqBodyUser,
     rescheduleUid,
-    reqBookingUid,
     invitee,
     bookerEmail,
     smsReminderNumber,
@@ -40,20 +39,14 @@ const handleSeats = async (
 
   let resultBooking: HandleSeatsResultBooking = null;
 
+  // Both lookups are pinned to the requested event type. `rescheduleUid` and `bookingUid` come from the
+  // client; without the pin any seated event type could be used to add attendees to (or move seats of) a
+  // booking of another event type or host. A new seat always goes to the booking of the requested slot, so
+  // the client's `bookingUid` is not needed to find it and can no longer redirect the seat elsewhere.
   const seatedBooking: SeatedBooking | null = await prisma.booking.findFirst({
-    where: {
-      OR: [
-        {
-          uid: rescheduleUid || reqBookingUid,
-        },
-
-        {
-          eventTypeId: eventType.id,
-          startTime: new Date(evt.startTime),
-        },
-      ],
-      status: BookingStatus.ACCEPTED,
-    },
+    where: rescheduleUid
+      ? { uid: rescheduleUid, eventTypeId: eventType.id, status: BookingStatus.ACCEPTED }
+      : { eventTypeId: eventType.id, startTime: new Date(evt.startTime), status: BookingStatus.ACCEPTED },
     select: {
       uid: true,
       id: true,

@@ -3,8 +3,12 @@ import z from "zod";
 
 import { findPaymentCredentials } from "@calcom/app-store/paypal/api/webhook";
 import Paypal from "@calcom/app-store/paypal/lib/Paypal";
-import { IS_PRODUCTION } from "@calcom/lib/constants";
+import { handlePaymentSuccess } from "@calcom/app-store/_utils/payments/handlePaymentSuccess";
+import { HttpError as HttpCode } from "@calcom/lib/http-error";
+import { distributedTracing } from "@calcom/lib/tracing/factory";
 import prisma from "@calcom/prisma";
+
+import appConfig from "../config.json";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -37,6 +41,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       throw new Error("Booking not found");
     }
 
+    // The order has to be the one that was created for this booking
+    const payment = await prisma.payment.findFirst({
+      where: { externalId: token, bookingId: booking.id, appId: appConfig.slug },
+      select: { id: true, success: true },
+    });
+    if (!payment) {
+      throw new Error("Payment not found");
+    }
+    if (payment.success) {
+      res.redirect(`/booking/${encodeURIComponent(bookingUid)}?paypalPaymentStatus=success`);
+      return;
+    }
+
     const credentials = await findPaymentCredentials(booking?.id);
 
     if (!credentials) {
@@ -46,38 +63,36 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Get paypal instance
     const paypalClient = new Paypal(credentials);
 
-    // capture payment
-    const capture = await paypalClient.captureOrder(token);
+    // Capture the payment. PayPal answers this server-to-server call, so a COMPLETED capture is proof
+    // of payment; an order that was captured before (webhook) is asked for its state instead.
+    const captured =
+      (await paypalClient.captureOrder(token).catch(() => false)) || (await paypalClient.isOrderCompleted(token));
 
-    if (!capture) {
-      res.redirect(`/booking/${bookingUid}?paypalPaymentStatus=failed`);
+    if (!captured) {
+      res.redirect(`/booking/${encodeURIComponent(bookingUid)}?paypalPaymentStatus=failed`);
+      return;
     }
-    if (IS_PRODUCTION) {
-      res.redirect(`/booking/${bookingUid}?paypalPaymentStatus=success`);
-    } else {
-      // For cal.dev, paypal sandbox doesn't send webhooks
-      const updateBooking = prisma.booking.update({
-        where: {
-          uid: bookingUid,
-        },
-        data: {
-          paid: true,
-        },
+
+    // Same path as every other payment app: sets paid, confirms or leaves the booking pending when
+    // the event requires confirmation, creates the calendar event, sends mails and webhooks.
+    try {
+      await handlePaymentSuccess({
+        paymentId: payment.id,
+        bookingId: booking.id,
+        appSlug: appConfig.slug,
+        traceContext: distributedTracing.createTrace("paypal_capture", {
+          meta: { paymentId: payment.id, bookingId: booking.id },
+        }),
       });
-      const updatePayment = prisma.payment.update({
-        where: {
-          id: booking?.id,
-        },
-        data: {
-          success: true,
-        },
-      });
-      await Promise.all([updateBooking, updatePayment]);
-      res.redirect(`/booking/${bookingUid}?paypalPaymentStatus=success`);
+    } catch (error) {
+      // handlePaymentSuccess reports its result by throwing an HttpError with status 200
+      if (!(error instanceof HttpCode) || error.statusCode !== 200) throw error;
     }
+    res.redirect(`/booking/${encodeURIComponent(bookingUid)}?paypalPaymentStatus=success`);
     return;
   } catch (_err) {
-    res.redirect(`/booking/${req.query.bookingUid}?paypalPaymentStatus=failed`);
+    const uid = typeof req.query.bookingUid === "string" ? encodeURIComponent(req.query.bookingUid) : "";
+    res.redirect(`/booking/${uid}?paypalPaymentStatus=failed`);
   }
 }
 

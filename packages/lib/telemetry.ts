@@ -38,15 +38,8 @@ export function collectPageParameters(
 
 export const nextCollectBasicSettings: CollectOpts = {
   drivers: [
-    process.env.CALCOM_TELEMETRY_DISABLED === "1" || process.env.NEXT_PUBLIC_IS_E2E === "1"
-      ? undefined
-      : {
-          type: "jitsu",
-          opts: {
-            key: "s2s.2pvs2bbpqq1zxna97wcml.esb6cikfrf7yn0qoh1nj1",
-            server: "https://t.calendso.com",
-          },
-        },
+    // Appoint sends no telemetry. Upstream posted page views to a Cal.com-operated
+    // collector (t.calendso.com) unless CALCOM_TELEMETRY_DISABLED=1 was set.
     process.env.TELEMETRY_DEBUG && { type: "echo", opts: { disableColor: true } },
   ],
   eventTypes: [

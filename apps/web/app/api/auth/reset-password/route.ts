@@ -5,6 +5,8 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { clearSessionCache } from "@calcom/features/auth/lib/getServerSession";
+import { findValidPasswordResetRequest } from "@calcom/features/auth/lib/passwordResetRequest";
 import { validPassword } from "@calcom/features/auth/lib/validPassword";
 import { hashPassword } from "@calcom/lib/auth/hashPassword";
 import { checkRateLimitAndThrowError } from "@calcom/lib/checkRateLimitAndThrowError";
@@ -15,9 +17,9 @@ import { IdentityProvider } from "@calcom/prisma/enums";
 
 const passwordResetRequestSchema = z.object({
   csrfToken: z.string(),
-  password: z.string().refine(validPassword, () => ({
+  password: z.string().refine(validPassword, {
     message: "Password does not meet the requirements",
-  })),
+  }),
   requestId: z.string(), // format doesn't matter.
 });
 
@@ -45,19 +47,21 @@ async function handler(req: NextRequest) {
     identifier: `api:reset-password:${piiHasher.hash(remoteIp)}`,
   });
 
-  // Note: There is a low, very low chance that a password request stays valid long enough
-  // to brute force 3.8126967e+40 options, but rate limiting provides additional protection.
-  const maybeRequest = await prisma.resetPasswordRequest.findFirstOrThrow({
-    where: {
-      id: rawRequestId,
-      expires: {
-        gt: new Date(),
-      },
-    },
-    select: {
-      email: true,
-    },
+  // `requestId` is the random token from the reset link. Only its SHA-256 is stored, the row id is not
+  // a credential.
+  const maybeRequest = await findValidPasswordResetRequest(rawRequestId);
+  if (!maybeRequest) {
+    return NextResponse.json({ message: "Password reset request not found or expired." }, { status: 404 });
+  }
+
+  // Single use: only the request that expires the row may go on, also when two arrive at once.
+  const claimed = await prisma.resetPasswordRequest.updateMany({
+    where: { id: maybeRequest.id, expires: { gt: new Date() } },
+    data: { expires: new Date() },
   });
+  if (claimed.count !== 1) {
+    return NextResponse.json({ message: "Password reset request not found or expired." }, { status: 404 });
+  }
 
   const hashedPassword = await hashPassword(rawPassword);
   // this can fail if a password request has been made for an email that has since changed or-
@@ -78,27 +82,23 @@ async function handler(req: NextRequest) {
         emailVerified: new Date(),
         identityProvider: IdentityProvider.CAL,
         identityProviderId: null,
+        // Whoever held a session before the reset (possibly the reason for it) is signed out.
+        sessionsInvalidatedAt: new Date(),
       },
     });
   } catch (e) {
     return NextResponse.json({}, { status: 404 });
   }
 
-  await expireResetPasswordRequest(rawRequestId);
+  clearSessionCache();
+
+  // Any other open request for the address is void as well.
+  await prisma.resetPasswordRequest.updateMany({
+    where: { email: maybeRequest.email, expires: { gt: new Date() } },
+    data: { expires: new Date() },
+  });
 
   return NextResponse.json({ message: "Password reset." }, { status: 201 });
-}
-
-async function expireResetPasswordRequest(rawRequestId: string) {
-  await prisma.resetPasswordRequest.update({
-    where: {
-      id: rawRequestId,
-    },
-    data: {
-      // We set the expiry to now to invalidate the request
-      expires: new Date(),
-    },
-  });
 }
 
 export const POST = defaultResponderForAppDir(handler);

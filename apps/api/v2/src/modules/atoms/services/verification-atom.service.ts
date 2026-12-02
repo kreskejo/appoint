@@ -5,7 +5,7 @@ import { SendVerificationEmailInput } from "@/modules/atoms/inputs/send-verifica
 import { VerifyEmailCodeInput } from "@/modules/atoms/inputs/verify-email-code.input";
 import { UserWithProfile } from "@/modules/users/users.repository";
 import { UsersRepository } from "@/modules/users/users.repository";
-import { Injectable, BadRequestException, UnauthorizedException } from "@nestjs/common";
+import { Injectable, BadRequestException, ForbiddenException, UnauthorizedException } from "@nestjs/common";
 
 import {
   verifyCodeUnAuthenticated,
@@ -83,6 +83,11 @@ export class VerificationAtomsService {
         return verifiedEmails;
       }
 
+      // The list contains every member's addresses, so it is only for members of that team.
+      if (!teamMembers.some((member) => member.id === userId)) {
+        throw new ForbiddenException("You are not a member of this team");
+      }
+
       teamMembers.forEach((member) => {
         const memberEmailWithoutOauthClientId = this.removeClientIdFromEmail(member.email);
 
@@ -109,11 +114,17 @@ export class VerificationAtomsService {
     userId,
     existingPrimaryEmail,
     email,
+    code,
   }: {
     userId: number;
     existingPrimaryEmail: string;
     email: string;
+    code: string;
   }): Promise<boolean> {
+    // The record is stored as verified, so the proof has to be checked here. Relying on the client
+    // to have called the verify-code route first would let any caller claim any address.
+    await this.assertCodeProvesControlOfEmail(email, code);
+
     const existingSecondaryEmail =
       await this.atomsSecondaryEmailsRepository.getExistingSecondaryEmailByUserAndEmail(userId, email);
     const alreadyExistingEmail = await this.atomsSecondaryEmailsRepository.getExistingSecondaryEmail(email);
@@ -131,9 +142,28 @@ export class VerificationAtomsService {
     return true;
   }
 
+  private async assertCodeProvesControlOfEmail(email: string, code: string): Promise<void> {
+    // Platform clients append their client id to the local part ("name+clientid@host"), while the
+    // code was sent to, and derived from, the plain address.
+    const candidates = email.includes("+") ? [email, this.removeClientIdFromEmail(email)] : [email];
+
+    for (const candidate of candidates) {
+      try {
+        if (await verifyCodeUnAuthenticated(candidate, code)) return;
+      } catch {
+        // try the next candidate
+      }
+    }
+
+    throw new BadRequestException("Invalid verification code");
+  }
+
   removeClientIdFromEmail(email: string): string {
     const [localPart, domain] = email.split("@");
     const localPartSegments = localPart.split("+");
+
+    // An address without a suffix has nothing to remove.
+    if (localPartSegments.length < 2) return email;
 
     localPartSegments.pop();
 

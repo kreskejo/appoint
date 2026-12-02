@@ -1,3 +1,4 @@
+import { DEFAULT_PRODUCT_NAME } from "@calcom/i18n/brand";
 /**
  * Ensures URL has a protocol prefix. If the URL doesn't start with http:// or https://,
  * prepends https:// to make it valid for URL parsing.
@@ -34,11 +35,11 @@ export const WEBAPP_URL_FOR_OAUTH = IS_PRODUCTION || IS_DEV ? WEBAPP_URL : "http
 
 /** @deprecated use `WEBAPP_URL` */
 export const BASE_URL = WEBAPP_URL;
-export const WEBSITE_URL = ensureProtocol(process.env.NEXT_PUBLIC_WEBSITE_URL) || "https://cal.com";
-export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || "Cal.diy";
-export const SUPPORT_MAIL_ADDRESS = process.env.NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS || "help@cal.com";
-export const COMPANY_NAME = process.env.NEXT_PUBLIC_COMPANY_NAME || "Cal.com, Inc.";
-export const SENDER_NAME = process.env.NEXT_PUBLIC_SENDGRID_SENDER_NAME || "Cal.diy";
+export const WEBSITE_URL = ensureProtocol(process.env.NEXT_PUBLIC_WEBSITE_URL) || WEBAPP_URL;
+export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || DEFAULT_PRODUCT_NAME;
+export const SUPPORT_MAIL_ADDRESS = process.env.NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS || "support@example.com";
+export const COMPANY_NAME = process.env.NEXT_PUBLIC_COMPANY_NAME || "kreskejo GmbH";
+export const SENDER_NAME = process.env.NEXT_PUBLIC_SENDGRID_SENDER_NAME || APP_NAME;
 export const EMAIL_FROM_NAME = process.env.EMAIL_FROM_NAME || APP_NAME;
 
 // This is the URL from which all Cal Links and their assets are served.
@@ -58,13 +59,6 @@ export const IS_CALCOM =
     new URL(WEBAPP_URL).hostname.endsWith("cal-staging.com") ||
     new URL(WEBAPP_URL).hostname.endsWith("cal.eu"));
 
-export const CONSOLE_URL =
-  new URL(WEBAPP_URL).hostname.endsWith(".cal.dev") ||
-  new URL(WEBAPP_URL).hostname.endsWith(".cal.qa") ||
-  new URL(WEBAPP_URL).hostname.endsWith(".cal-staging.com") ||
-  process.env.NODE_ENV !== "production"
-    ? `https://console.cal.dev`
-    : `https://console.cal.com`;
 const CAL_DOMAINS = [".cal.com", ".cal.dev", ".cal.eu", ".cal.qa"];
 const WEBAPP_HOSTNAME = new URL(WEBAPP_URL).hostname;
 export const IS_SELF_HOSTED = !CAL_DOMAINS.some((domain) => WEBAPP_HOSTNAME.endsWith(domain));
@@ -97,9 +91,10 @@ export const PUBLIC_QUICK_AVAILABILITY_ROLLOUT =
 
 /** @deprecated use `WEBAPP_URL` */
 export const NEXT_PUBLIC_BASE_URL = process.env.NEXT_PUBLIC_WEBAPP_URL || `https://${process.env.VERCEL_URL}`;
-export const LOGO = "/calcom-logo-white-word.svg";
-export const LOGO_DARK = "/cal-logo-word-black.svg";
-export const LOGO_ICON = "/cal-com-icon-white.svg";
+// Brand images. Override with a path under /public (e.g. "/brand/logo.svg") to rebrand without code changes.
+export const LOGO = process.env.NEXT_PUBLIC_LOGO || "/appoint-logo-word.svg";
+export const LOGO_DARK = process.env.NEXT_PUBLIC_LOGO_DARK || "/appoint-logo-word-black.svg";
+export const LOGO_ICON = process.env.NEXT_PUBLIC_LOGO_ICON || "/appoint-icon-white.svg";
 export const AVATAR_FALLBACK = "/avatar.svg";
 export const FAVICON_16 = "/favicon-16x16.png";
 export const FAVICON_32 = "/favicon-32x32.png";
@@ -107,11 +102,19 @@ export const APPLE_TOUCH_ICON = "/apple-touch-icon.png";
 export const MSTILE_ICON = "/mstile-150x150.png";
 export const ANDROID_CHROME_ICON_192 = "/android-chrome-192x192.png";
 export const ANDROID_CHROME_ICON_256 = "/android-chrome-256x256.png";
-export const ROADMAP = "https://cal.com/roadmap";
-export const DESKTOP_APP_LINK = "https://cal.com/download";
-export const POWERED_BY_URL = "https://go.cal.com/booking";
-export const DOCS_URL = "https://cal.com/docs";
-export const DEVELOPER_DOCS = "https://developer.cal.com";
+export const ROADMAP = "https://github.com/kreskejo/appoint/issues";
+export const DESKTOP_APP_LINK = "https://github.com/kreskejo/appoint";
+export const POWERED_BY_URL = "https://github.com/kreskejo/appoint";
+/**
+ * Base URL of the operator's own help pages. Appoint has no public help site, so this is empty
+ * by default and the app shows no help links. The paths passed to `helpUrl` follow the layout of
+ * the Cal.com help site.
+ */
+export const HELP_URL = (process.env.NEXT_PUBLIC_HELP_URL || "").replace(/\/+$/, "");
+export const helpUrl = (path: string): string | null =>
+  HELP_URL ? `${HELP_URL}/${path.replace(/^\/+/, "")}` : null;
+export const DOCS_URL = "https://github.com/kreskejo/appoint#readme";
+export const DEVELOPER_DOCS = "https://github.com/kreskejo/appoint#readme";
 export const SEO_IMG_DEFAULT = `${CAL_URL}/og-image.png`;
 // The Dynamic OG Image is passed through Next's Image API to further optimize it.
 // This results in a 80% smaller image 🤯. It is however important that for the query
@@ -134,9 +137,58 @@ export const FULL_NAME_LENGTH_MAX_LIMIT = 50;
 export const API_NAME_LENGTH_MAX_LIMIT = 80;
 export const MINUTES_TO_BOOK = process.env.NEXT_PUBLIC_MINUTES_TO_BOOK || "5";
 export const ENABLE_PROFILE_SWITCHER = process.env.NEXT_PUBLIC_ENABLE_PROFILE_SWITCHER === "1";
+// Brackets normally wrap a JSON-style list, but they are also how an IPv6 host is
+// written ([::1]), so ask the URL parser before treating them as a wrapper.
+function isBracketedHost(value: string): boolean {
+  try {
+    return new URL(`http://${value}`).hostname.startsWith("[");
+  } catch {
+    return false;
+  }
+}
+
+function stripQuotes(value: string): string {
+  return value
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .trim();
+}
+
+// A single JSON-style wrapper leaves one stray [ on the first entry and one ] on the
+// last, but an IPv6 entry owns its brackets, so only strip brackets that aren't a host.
+function normalizeEntry(rawEntry: string): string {
+  let entry = rawEntry.trim();
+  if (entry.startsWith("[") && !isBracketedHost(entry)) entry = entry.slice(1);
+  entry = stripQuotes(entry);
+  if (entry.endsWith("]") && !isBracketedHost(entry)) entry = entry.slice(0, -1);
+  return stripQuotes(entry);
+}
+
 // Needed for orgs
-export const ALLOWED_HOSTNAMES = JSON.parse(`[${process.env.ALLOWED_HOSTNAMES || ""}]`) as string[];
-export const RESERVED_SUBDOMAINS = JSON.parse(`[${process.env.RESERVED_SUBDOMAINS || ""}]`) as string[];
+// Self-hosters commonly write bare hostnames (app.example.com,other.example.com)
+// while .env.example documents the JSON-fragment form ("a","b"). Accept both so a
+// formatting mismatch degrades to a clear empty list instead of crashing module load.
+export function parseHostnameList(rawValue: string | undefined): string[] {
+  const trimmed = rawValue?.trim();
+  if (!trimmed) return [];
+
+  // Only used to decide whether to parse the value as JSON or re-wrap it as an array.
+  const isWrapped = trimmed.startsWith("[") && trimmed.endsWith("]") && !isBracketedHost(trimmed);
+  try {
+    const parsed: unknown = JSON.parse(isWrapped ? trimmed : `[${trimmed}]`);
+    if (Array.isArray(parsed)) {
+      return parsed
+        .filter((hostname): hostname is string => typeof hostname === "string")
+        .map((hostname) => hostname.trim())
+        .filter(Boolean);
+    }
+  } catch {
+    // Fall through to comma-separated parsing below.
+  }
+  return trimmed.split(",").map(normalizeEntry).filter(Boolean);
+}
+export const ALLOWED_HOSTNAMES = parseHostnameList(process.env.ALLOWED_HOSTNAMES);
+export const RESERVED_SUBDOMAINS = parseHostnameList(process.env.RESERVED_SUBDOMAINS);
 
 export const ORGANIZATION_SELF_SERVE_PRICE = parseFloat(
   process.env.NEXT_PUBLIC_ORGANIZATIONS_SELF_SERVE_PRICE_NEW || "37"
@@ -184,10 +236,9 @@ export const ORG_SELF_SERVE_ENABLED = process.env.NEXT_PUBLIC_ORG_SELF_SERVE_ENA
 export const ORG_MINIMUM_PUBLISHED_TEAMS_SELF_SERVE = 0;
 export const ORG_MINIMUM_PUBLISHED_TEAMS_SELF_SERVE_HELPER_DIALOGUE = 1;
 
-export const CALCOM_PRIVATE_API_ROUTE = process.env.CALCOM_PRIVATE_API_ROUTE || "https://goblin.cal.com";
-export const WEBSITE_PRIVACY_POLICY_URL =
-  process.env.NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL || "https://cal.com/privacy";
-export const WEBSITE_TERMS_URL = process.env.NEXT_PUBLIC_WEBSITE_TERMS_URL || "https://cal.com/terms";
+// Legal pages belong to whoever runs the instance. Unset means the consent line is not shown.
+export const WEBSITE_PRIVACY_POLICY_URL = process.env.NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL || "";
+export const WEBSITE_TERMS_URL = process.env.NEXT_PUBLIC_WEBSITE_TERMS_URL || "";
 export const LINGO_DOT_DEV_API_KEY = process.env.LINGO_DOT_DEV_API_KEY;
 
 /**
@@ -198,19 +249,19 @@ export const ROLLING_WINDOW_PERIOD_MAX_DAYS_TO_CHECK = 30 + 31;
 
 export const TRANSCRIPTION_STARTED_ICON = IS_PRODUCTION
   ? `${WEBAPP_URL}/sparkles-red.svg`
-  : `https://app.cal.com/sparkles-red.svg`;
+  : `${WEBAPP_URL}/sparkles-red.svg`;
 
 export const TRANSCRIPTION_STOPPED_ICON = IS_PRODUCTION
   ? `${WEBAPP_URL}/sparkles.svg`
-  : `https://app.cal.com/sparkles.svg`;
+  : `${WEBAPP_URL}/sparkles.svg`;
 
 export const RECORDING_DEFAULT_ICON = IS_PRODUCTION
   ? `${WEBAPP_URL}/start-recording.svg`
-  : `https://app.cal.com/start-recording.svg`;
+  : `${WEBAPP_URL}/start-recording.svg`;
 
 export const RECORDING_IN_PROGRESS_ICON = IS_PRODUCTION
   ? `${WEBAPP_URL}/stop-recording.svg`
-  : `https://app.cal.com/stop-recording.svg`;
+  : `${WEBAPP_URL}/stop-recording.svg`;
 
 export const SCOPE_USERINFO_PROFILE = "https://www.googleapis.com/auth/userinfo.profile";
 export const SCOPE_USERINFO_EMAIL = "https://www.googleapis.com/auth/userinfo.email";
@@ -225,9 +276,6 @@ export const SCANNING_WORKFLOW_STEPS = !!(!IS_SELF_HOSTED && process.env.IFFY_AP
 // Cloudflare URL Scanner - checks URLs for malicious content in workflows and event types
 export const URL_SCANNING_ENABLED =
   !!process.env.CLOUDFLARE_URL_SCANNER_API_TOKEN && !!process.env.CLOUDFLARE_ACCOUNT_ID;
-
-export const IS_DUB_REFERRALS_ENABLED =
-  !!process.env.NEXT_PUBLIC_DUB_PROGRAM_ID && process.env.NEXT_PUBLIC_DUB_PROGRAM_ID !== "";
 
 export const CAL_VIDEO_MEETING_LINK_FOR_TESTING = process.env.CAL_VIDEO_MEETING_LINK_FOR_TESTING;
 
@@ -245,24 +293,12 @@ export const CAL_AI_PHONE_NUMBER_MONTHLY_PRICE = (() => {
   return Number.isFinite(parsed) ? parsed : 5;
 })();
 
-// Retell AI test mode configuration
-export const RETELL_AI_TEST_MODE = process.env.RETELL_AI_TEST_MODE === "true";
-export const RETELL_AI_TEST_EVENT_TYPE_MAP = (() => {
-  if (!process.env.RETELL_AI_TEST_EVENT_TYPE_MAP) return null;
-  try {
-    return JSON.parse(process.env.RETELL_AI_TEST_EVENT_TYPE_MAP);
-  } catch (e) {
-    console.warn("Failed to parse RETELL_AI_TEST_EVENT_TYPE_MAP", e);
-    return null;
-  }
-})();
-
 // Environment variable for configuring past booking reschedule behavior per team. A comma separated list of team IDs(e.g. '1,2,3')
 /* This is an internal environment variable and is not meant to be used by the self-hosters. It is planned to be removed later by either having it as an option in Event Type or by some other customer configurable approaches*/
 export const ENV_PAST_BOOKING_RESCHEDULE_CHANGE_TEAM_IDS =
   process.env._CAL_INTERNAL_PAST_BOOKING_RESCHEDULE_CHANGE_TEAM_IDS;
 
-// Cal Video (Daily) app identifiers
+// Appoint Video (Daily) app identifiers
 export const CAL_VIDEO = "daily-video";
 export const CAL_VIDEO_TYPE = "daily_video";
 

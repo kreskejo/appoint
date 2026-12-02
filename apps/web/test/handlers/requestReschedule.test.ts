@@ -133,10 +133,7 @@ describe("Handler: requestReschedule", () => {
   });
 
   describe("Team Event Booking", () => {
-    test(`should be able to request-reschedule for a team event booking
-          1. RequestReschedule emails go to both attendee and the person requesting the reschedule`, async ({
-      emails,
-    }) => {
+    test("notifies the booker, organizer and booked co-host", async ({ emails }) => {
       const { requestRescheduleHandler } = await import(
         "@calcom/trpc/server/routers/viewer/bookings/requestReschedule.handler"
       );
@@ -165,6 +162,10 @@ describe("Handler: requestReschedule", () => {
         credentials: [getGoogleCalendarCredential()],
         selectedCalendars: [TestData.selectedCalendars.google],
       });
+      const teamUsers = ["cohost", "unassigned", "invited-guest"].map((name, index) =>
+        getOrganizer({ name, username: name, id: 103 + index, email: `${name}@example.com`, schedules: [] })
+      );
+      const [cohost, , invitedGuest] = teamUsers;
       const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
       const bookingUid = "MOCKED_BOOKING_UID";
       const eventTypeSlug = "event-type-1";
@@ -188,11 +189,7 @@ describe("Handler: requestReschedule", () => {
               teamId: 1,
               schedulingType: SchedulingType.COLLECTIVE,
               length: 45,
-              users: [
-                {
-                  id: 101,
-                },
-              ],
+              users: [organizer, ...teamUsers].map(({ id }) => ({ id })),
             },
           ],
           bookings: [
@@ -203,6 +200,7 @@ describe("Handler: requestReschedule", () => {
               status: BookingStatus.ACCEPTED,
               startTime: `${plus1DateString}T05:00:00.000Z`,
               endTime: `${plus1DateString}T05:15:00.000Z`,
+              responses: { name: booker.name, email: booker.email, guests: [invitedGuest.email] },
               attendees: [
                 getMockBookingAttendee({
                   id: 2,
@@ -214,10 +212,14 @@ describe("Handler: requestReschedule", () => {
                   timeZone: "Asia/Kolkata",
                   noShow: false,
                 }),
+                ...[cohost, invitedGuest].map(({ id, name, email }) =>
+                  getMockBookingAttendee({ id, name, email, timeZone: "UTC", locale: "en", noShow: false })
+                ),
               ],
             },
           ],
           organizer,
+          usersApartFromOrganizer: teamUsers,
           apps: [TestData.apps["google-calendar"], TestData.apps["daily-video"]],
         })
       );
@@ -249,6 +251,16 @@ describe("Handler: requestReschedule", () => {
         emails,
         bookNewTimePath: `/${organizer.username}/${eventTypeSlug}`,
       });
+      expect(
+        emails
+          .get()
+          .map(({ to }) => to)
+          .sort()
+      ).toEqual([booker.email, loggedInUser.email, cohost.email].sort());
+      expect(emails).toHaveEmail(
+        { heading: "request_reschedule_title_organizer", to: cohost.email },
+        cohost.email
+      );
     });
 
     test(`should reject request-reschedule from team member without proper permissions`, async () => {
@@ -375,8 +387,6 @@ describe("Handler: requestReschedule", () => {
         )
       ).rejects.toThrow("User isn't owner of the current booking");
     });
-
-    test.todo("Verify that the email should go to organizer as well as the team members");
   });
 });
 

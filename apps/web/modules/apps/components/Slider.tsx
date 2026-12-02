@@ -1,5 +1,6 @@
 "use client";
 
+import type { JSX } from "react";
 import type { Options } from "@glidejs/glide";
 import Glide from "@glidejs/glide";
 import "@glidejs/glide/dist/css/glide.core.min.css";
@@ -33,10 +34,10 @@ export const Slider = <T extends string | unknown>({
   items: T[];
   itemKey?: (item: T) => string;
   renderItem?: (item: T) => JSX.Element;
-  options?: Options;
+  options?: Partial<Options>;
 }) => {
   const glide = useRef(null);
-  const slider = useRef<Glide.Properties | null>(null);
+  const slider = useRef<Glide | null>(null);
   const { isLocaleReady } = useLocale();
   useEffect(() => {
     if (glide.current) {
@@ -46,7 +47,9 @@ export const Slider = <T extends string | unknown>({
       }).mount();
     }
 
-    return () => slider.current?.destroy();
+    return () => {
+      slider.current?.destroy();
+    };
   }, [options]);
 
   return (

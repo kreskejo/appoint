@@ -21,7 +21,7 @@ test.afterEach(async ({ users }) => {
   await users.deleteAll();
 });
 
-test.describe("BOOKING_CREATED", async () => {
+test.describe("BOOKING_CREATED", () => {
   test("add webhook & test that creating an event triggers a webhook call", async ({
     page,
     users,
@@ -125,7 +125,7 @@ test.describe("BOOKING_CREATED", async () => {
   });
 });
 
-test.describe("BOOKING_REJECTED", async () => {
+test.describe("BOOKING_REJECTED", () => {
   test("can book an event that requires confirmation and then that booking can be rejected by organizer", async ({
     page,
     users,
@@ -234,7 +234,7 @@ test.describe("BOOKING_REJECTED", async () => {
   });
 });
 
-test.describe("BOOKING_REQUESTED", async () => {
+test.describe("BOOKING_REQUESTED", () => {
   test("can book an event that requires confirmation and get a booking requested event", async ({
     page,
     users,
@@ -338,7 +338,7 @@ test.describe("BOOKING_REQUESTED", async () => {
   });
 });
 
-test.describe("BOOKING_RESCHEDULED", async () => {
+test.describe("BOOKING_RESCHEDULED", () => {
   test("can reschedule a booking and get a booking rescheduled event", async ({
     page,
     users,
@@ -479,7 +479,7 @@ test.describe("BOOKING_RESCHEDULED", async () => {
   });
 });
 
-test.describe("MEETING_ENDED, MEETING_STARTED", async () => {
+test.describe("MEETING_ENDED, MEETING_STARTED", () => {
   test("should create/remove scheduledWebhookTriggers for existing bookings", async ({
     page,
     users,
@@ -603,7 +603,7 @@ test.describe("MEETING_ENDED, MEETING_STARTED", async () => {
   });
 });
 
-test.describe("OOO_CREATED", async () => {
+test.describe("OOO_CREATED", () => {
   test("on creating an OOO, triggers OOO webhook", async ({ page, users, webhooks }) => {
     const user = await users.create();
     await user.apiLogin();
@@ -671,7 +671,7 @@ test.describe("OOO_CREATED", async () => {
   });
 });
 
-test.describe("Webhook deletion", async () => {
+test.describe("Webhook deletion", () => {
   test("shows confirmation dialog and deletes webhook on confirm", async ({ page, users }) => {
     const user = await users.create();
     await user.apiLogin();

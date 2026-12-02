@@ -8,14 +8,11 @@ import type { eventTypeLocations } from "@calcom/prisma/zod-utils";
 import { TRPCError } from "@trpc/server";
 import type { z } from "zod";
 import type { TrpcSessionUser } from "../../../../types";
+import { assertAnalyticsUrlsAllowed } from "../assertAnalyticsUrlsAllowed";
+import { assertEventTextLimits } from "../assertEventTextLimits";
 import type { TCreateInputSchema } from "./create.schema";
-
-class PermissionCheckService {
-  constructor(_prisma?: unknown) {}
-  async checkPermission(..._args: unknown[]) { return true; }
-  async hasPermission(..._args: unknown[]) { return true; }
-  async getTeamIdsWithPermission(..._args: unknown[]): Promise<number[]> { return []; }
-}
+import { assertAppCredentialsUsable, assertSchedulesUsable, listAssignableUserIds } from "./referenceGuards";
+import { PermissionCheckService } from "@calcom/features/permissions/services/PermissionCheckService";
 
 type EventTypeLocation = z.infer<typeof eventTypeLocations>[number];
 
@@ -52,6 +49,9 @@ export const createHandler = async ({ ctx, input }: CreateOptions) => {
     calVideoSettings,
     ...rest
   } = input;
+
+  assertAnalyticsUrlsAllowed(metadata);
+  assertEventTextLimits(input);
 
   const userId = ctx.user.id;
   const isManagedEventType = schedulingType === SchedulingType.MANAGED;
@@ -111,11 +111,18 @@ export const createHandler = async ({ ctx, input }: CreateOptions) => {
       fallbackRoles: [MembershipRole.ADMIN, MembershipRole.OWNER],
     });
 
-    if (!isSystemAdmin && !hasOrgEventTypeCreatePermission && !hasCreatePermission) {
-      // If none of the above conditions are met, the user is unauthorized.
-      // which means the user is not admin of the team nor the org.
-      console.warn(`User ${userId} does not have eventType.create permission for team ${teamId}`);
-      throw new TRPCError({ code: "UNAUTHORIZED" });
+    if (!isSystemAdmin && !hasCreatePermission) {
+      // Organization-level permission only covers teams inside the user's own organization.
+      const team = hasOrgEventTypeCreatePermission
+        ? await ctx.prisma.team.findUnique({ where: { id: teamId }, select: { parentId: true } })
+        : null;
+      const isTeamInUsersOrg = !!ctx.user.organizationId && team?.parentId === ctx.user.organizationId;
+
+      if (!isTeamInUsersOrg) {
+        // The user is neither an admin of the team nor of the organization the team belongs to.
+        console.warn(`User ${userId} does not have eventType.create permission for team ${teamId}`);
+        throw new TRPCError({ code: "UNAUTHORIZED" });
+      }
     }
 
     data.team = {
@@ -124,6 +131,29 @@ export const createHandler = async ({ ctx, input }: CreateOptions) => {
       },
     };
     data.schedulingType = schedulingType;
+  }
+
+  // The schedule and the app credentials named by the input must belong to the caller or to the team
+  // the event type is created in (the caller's right to create there was checked above).
+  const eventTeamId = teamId && schedulingType ? teamId : null;
+  if (scheduleId) {
+    await assertSchedulesUsable({
+      prisma: ctx.prisma,
+      scheduleIds: [scheduleId],
+      userId,
+      getTeamMemberIds: eventTeamId ? () => listAssignableUserIds(ctx.prisma, [eventTeamId]) : undefined,
+    });
+  }
+  if (metadata?.apps) {
+    const eventTeam = eventTeamId
+      ? await ctx.prisma.team.findUnique({ where: { id: eventTeamId }, select: { parentId: true } })
+      : null;
+    await assertAppCredentialsUsable({
+      prisma: ctx.prisma,
+      metadata,
+      ownerUserIds: [userId],
+      teamIds: [eventTeamId, eventTeam?.parentId],
+    });
   }
 
   // If we are in an organization & they don't have org-level eventType.create permission & they are not creating an event on a teamID

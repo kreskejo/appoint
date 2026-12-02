@@ -1,4 +1,4 @@
-import type { CredentialForCalendarService } from "@calcom/types/Credential";
+
 import { TRPCError } from "@trpc/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appByIdHandler } from "./appById.handler";
@@ -68,15 +68,15 @@ describe("appByIdHandler", () => {
       locationOption: LocationOption | null;
     } = {
       type: "daily_video",
-      name: "Cal Video",
+      name: "Appoint Video",
       description: "Video conferencing",
       variant: "conferencing",
       slug: "daily-video",
       categories: ["conferencing"],
       logo: "icon.svg",
-      publisher: "Cal.diy",
+      publisher: "Appoint",
       url: "https://daily.co",
-      email: "help@cal.com",
+      email: "support@example.com",
       isGlobal: true,
       // This is the sensitive key that should NOT be exposed
       key: { apikey: secretApiKey },
@@ -84,13 +84,13 @@ describe("appByIdHandler", () => {
       credentials: [mockCredential],
       locationOption: {
         value: "integrations:daily",
-        label: "Cal Video",
+        label: "Appoint Video",
       },
       appData: {
         location: {
           linkType: "dynamic",
           type: "integrations:daily",
-          label: "Cal Video",
+          label: "Appoint Video",
         },
       },
     };
@@ -110,7 +110,7 @@ describe("appByIdHandler", () => {
 
     // Verify that other properties are preserved
     expect(result).toHaveProperty("slug", "daily-video");
-    expect(result).toHaveProperty("name", "Cal Video");
+    expect(result).toHaveProperty("name", "Appoint Video");
     expect(result).toHaveProperty("isGlobal", true);
     expect(result).toHaveProperty("locationOption");
     expect(result).toHaveProperty("isInstalled", 1);

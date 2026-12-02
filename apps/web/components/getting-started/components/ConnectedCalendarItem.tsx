@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { UserCalendarSwitch } from "@calcom/web/modules/calendars/components/CalendarSwitch";
 
 interface IConnectedCalendarItem {
@@ -45,7 +46,7 @@ const ConnectedCalendarItem = (prop: IConnectedCalendarItem): JSX.Element => {
         {/* <Button
           color="minimal"
           type="button"
-          className="ml-auto flex rounded-md border border-subtle py-[10x] px-4 font-sans text-sm">
+          className="ml-auto flex rounded-md border border-subtle py-[10px] px-4 font-sans text-sm">
           {t("edit")}
         </Button> */}
       </div>

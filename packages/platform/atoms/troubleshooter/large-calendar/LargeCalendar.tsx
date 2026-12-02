@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { useTroubleshooterStore } from "@calcom/features/troubleshooter/store";
 
 import { CalendarViewPlatformWrapper } from "../../calendar-view/wrappers/CalendarViewPlatformWrapper";

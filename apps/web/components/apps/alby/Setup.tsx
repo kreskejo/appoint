@@ -1,3 +1,4 @@
+import { productName as APP_NAME } from "@calcom/i18n/brand";
 import { auth, Client, webln } from "@getalby/sdk";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -85,7 +86,6 @@ function AlbySetupPage(props: IAlbySetupProps) {
   const connectWithAlby = useCallback(async () => {
     const authClient = new auth.OAuth2User({
       client_id: props.clientId,
-      client_secret: props.clientSecret,
       callback: `${process.env.NEXT_PUBLIC_WEBAPP_URL}/apps/alby/setup?callback=true`,
       scopes: ["invoices:read", "account:read"],
       user_agent: "cal.com",
@@ -102,7 +102,7 @@ function AlbySetupPage(props: IAlbySetupProps) {
     const webhookEndpoint = await client.createWebhookEndpoint({
       filter_types: ["invoice.incoming.settled"],
       url: `${process.env.NEXT_PUBLIC_WEBAPP_URL}/api/integrations/alby/webhook`,
-      description: "Cal.diy",
+      description: APP_NAME,
     });
 
     saveKeysMutation.mutate({
@@ -115,7 +115,7 @@ function AlbySetupPage(props: IAlbySetupProps) {
         webhook_endpoint_secret: webhookEndpoint.endpoint_secret,
       }),
     });
-  }, [credentialId, props.clientId, props.clientSecret, saveKeysMutation]);
+  }, [credentialId, props.clientId, saveKeysMutation]);
 
   if (integrations.isPending) {
     return <div className="absolute z-50 flex h-screen w-full items-center bg-gray-200" />;

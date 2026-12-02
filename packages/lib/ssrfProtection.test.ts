@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Default mock for Cal.diy SaaS (IS_SELF_HOSTED = false)
+// Default mock for Appoint SaaS (IS_SELF_HOSTED = false)
 vi.mock("@calcom/lib/constants", () => ({
   IS_SELF_HOSTED: false,
   IS_PRODUCTION: false,
@@ -177,19 +177,46 @@ describe("Self-hosted environment behavior", () => {
 
   afterEach(() => {
     vi.doUnmock("@calcom/lib/constants");
+    vi.unstubAllEnvs();
   });
 
-  it("allows private IPs for self-hosted (internal webhooks)", async () => {
+  it("blocks private and loopback addresses for self-hosted unless the operator opts in", async () => {
+    const { validateUrlForSSRFSync: validateSelfHosted } = await import("./ssrfProtection");
+    expect(validateSelfHosted("http://192.168.1.1/webhook").isValid).toBe(false);
+    expect(validateSelfHosted("http://10.0.0.1/webhook").isValid).toBe(false);
+    expect(validateSelfHosted("http://172.16.0.1/webhook").isValid).toBe(false);
+    expect(validateSelfHosted("http://localhost:3000/webhook").isValid).toBe(false);
+    expect(validateSelfHosted("http://127.0.0.1:6379/").isValid).toBe(false);
+    expect(validateSelfHosted("http://[::1]/").isValid).toBe(false);
+  });
+
+  it("allows private IPs for self-hosted when SSRF_ALLOW_PRIVATE_NETWORKS is set (internal webhooks)", async () => {
+    vi.stubEnv("SSRF_ALLOW_PRIVATE_NETWORKS", "true");
     const { validateUrlForSSRFSync: validateSelfHosted } = await import("./ssrfProtection");
     expect(validateSelfHosted("http://192.168.1.1/webhook").isValid).toBe(true);
     expect(validateSelfHosted("http://10.0.0.1/webhook").isValid).toBe(true);
     expect(validateSelfHosted("http://172.16.0.1/webhook").isValid).toBe(true);
+    expect(validateSelfHosted("http://localhost:3000/webhook").isValid).toBe(true);
   });
 
-  it("allows HTTP URLs for self-hosted", async () => {
+  it("still blocks cloud metadata endpoints when private networks are allowed", async () => {
+    vi.stubEnv("SSRF_ALLOW_PRIVATE_NETWORKS", "true");
     const { validateUrlForSSRFSync: validateSelfHosted } = await import("./ssrfProtection");
-    expect(validateSelfHosted("http://internal-service.local/webhook").isValid).toBe(true);
-    expect(validateSelfHosted("http://localhost:3000/webhook").isValid).toBe(true);
+    expect(validateSelfHosted("http://169.254.169.254/latest/meta-data/").isValid).toBe(false);
+  });
+
+  it("allows HTTP URLs to public hosts for self-hosted", async () => {
+    const { validateUrlForSSRFSync: validateSelfHosted } = await import("./ssrfProtection");
+    expect(validateSelfHosted("http://hooks.example.com/webhook").isValid).toBe(true);
+  });
+
+  it("checks what a hostname resolves to for self-hosted", async () => {
+    vi.doMock("node:dns/promises", () => ({
+      default: { lookup: vi.fn().mockResolvedValue([{ address: "10.0.0.5", family: 4 }]) },
+    }));
+    const { validateUrlForSSRF: validateSelfHostedAsync } = await import("./ssrfProtection");
+    expect((await validateSelfHostedAsync("https://innocent.example.com/webhook")).isValid).toBe(false);
+    vi.doUnmock("node:dns/promises");
   });
 
   it("still blocks cloud metadata endpoints even on self-hosted", async () => {

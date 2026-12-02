@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable react-hooks/exhaustive-deps */
+import { isRedirectUriWithSafeScheme } from "@calcom/lib/urlScheme";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
@@ -15,6 +16,8 @@ import { Button } from "@calcom/ui/components/button";
 import { Select } from "@calcom/ui/components/form";
 import { InfoIcon, PlusIcon } from "@coss/ui/icons";
 import { Tooltip } from "@calcom/ui/components/tooltip";
+
+import { parseOAuthScopes } from "./parse-oauth-scopes";
 
 export function Authorize() {
   const { t } = useLocale();
@@ -38,7 +41,7 @@ export function Authorize() {
     value: string;
     label: string;
   } | null>();
-  const scopes = scope ? scope.toString().split(",") : [];
+  const scopes = parseOAuthScopes(scope);
 
   const {
     data: client,
@@ -61,8 +64,9 @@ export function Authorize() {
 
   const generateAuthCodeMutation = trpc.viewer.oAuth.generateAuthCode.useMutation({
     onSuccess: (data) => {
-      window.location.href =
-        data.redirectUrl ?? `${client?.redirectUri}?code=${data.authorizationCode}&state=${state}`;
+      navigateToRedirectUri(
+        data.redirectUrl ?? `${client?.redirectUri}?code=${data.authorizationCode}&state=${state}`
+      );
     },
     onError: (error) => {
       if (client?.redirectUri) {
@@ -155,7 +159,7 @@ export function Authorize() {
           <div className="relative -ml-6 w-24 h-24">
             <div className="flex absolute inset-0 justify-center items-center">
               <div className="bg-default flex h-[70px] w-[70px] items-center  justify-center rounded-full">
-                <img src="/cal-com-icon.svg" alt="Logo" className="w-16 h-16 rounded-full" />
+                <img src="/appoint-icon.svg" alt="Logo" className="w-16 h-16 rounded-full" />
               </div>
             </div>
           </div>
@@ -240,7 +244,7 @@ export function Authorize() {
             <div className="text-sm">{t("oauth_access_information", { appName: APP_NAME })}</div>{" "}
           </div>
         </div>
-        <div className="-mx-9 mb-4 border-b border-subtle border-" />
+        <div className="-mx-9 mb-4 border-b border-subtle" />
         <div className="flex justify-end">
           <Button
             className="mr-2"
@@ -252,7 +256,7 @@ export function Authorize() {
               if (state) {
                 params.set("state", state);
               }
-              window.location.href = `${client.redirectUri}${separator}${params.toString()}`;
+              navigateToRedirectUri(`${client.redirectUri}${separator}${params.toString()}`);
             }}>
             {t("go_back")}
           </Button>
@@ -327,7 +331,16 @@ function redirectToOAuthError({
     state,
   });
 
-  window.location.href = redirectUrl;
+  navigateToRedirectUri(redirectUrl);
+}
+
+/**
+ * Leaves for the client's redirect URI. A URI whose scheme can run script is not followed, so a
+ * client registered with a `javascript:` URI cannot run code in this page.
+ */
+function navigateToRedirectUri(url: string) {
+  if (!isRedirectUriWithSafeScheme(url)) return;
+  window.location.href = url;
 }
 
 export default Authorize;

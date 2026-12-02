@@ -148,14 +148,16 @@ describe("OAuth Clients Endpoints", () => {
       it(`/GET/:id - oAuth client does not exist`, () => {
         return request(app.getHttpServer()).get("/api/v2/oauth-clients/1234").expect(404);
       });
+      // Creating, changing and deleting a client is reserved for admins and owners by
+      // @MembershipRoles. A member used to get as far as input validation (400) and the lookup (404).
       it(`/POST`, () => {
-        return request(app.getHttpServer()).post("/api/v2/oauth-clients").expect(400);
+        return request(app.getHttpServer()).post("/api/v2/oauth-clients").expect(403);
       });
       it(`/PUT/:id`, () => {
-        return request(app.getHttpServer()).patch("/api/v2/oauth-clients/1234").expect(404);
+        return request(app.getHttpServer()).patch("/api/v2/oauth-clients/1234").expect(403);
       });
       it(`/DELETE/:id`, () => {
-        return request(app.getHttpServer()).delete("/api/v2/oauth-clients/1234").expect(404);
+        return request(app.getHttpServer()).delete("/api/v2/oauth-clients/1234").expect(403);
       });
 
       afterAll(async () => {

@@ -71,7 +71,10 @@ export class GoogleCalendarClient {
 
     return data.items.map((event) => {
       const dateStr = event.start.date || event.start.dateTime?.split("T")[0];
-      const date = dateStr ? dayjs(dateStr).toDate() : new Date();
+      // All-day holiday dates are bare calendar dates and are read back elsewhere with `.utc()`,
+      // so parse them as UTC midnight instead of in the server's local timezone, which would shift
+      // the holiday to the previous day on a positive-UTC-offset server.
+      const date = dateStr ? dayjs.utc(dateStr).toDate() : new Date();
 
       return {
         id: `${countryCode}_${event.id}`,

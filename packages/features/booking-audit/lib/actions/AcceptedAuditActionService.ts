@@ -82,8 +82,6 @@ export class AcceptedAuditActionService implements IAuditActionService {
   }
 }
 
-export type AcceptedAuditData = z.infer<typeof fieldsSchemaV1>;
-
 export type AcceptedAuditDisplayData = {
   previousStatus: BookingStatus | null;
   newStatus: BookingStatus | null;

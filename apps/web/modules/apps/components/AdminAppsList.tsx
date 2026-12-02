@@ -1,5 +1,6 @@
 "use client";
 
+import type { JSX } from "react";
 import AppCategoryNavigation from "@calcom/app-store/_components/AppCategoryNavigation";
 import { appKeysSchemas } from "@calcom/app-store/apps.keys-schemas.generated";
 import { Dialog } from "@calcom/features/components/controlled-dialog";
@@ -29,6 +30,7 @@ import { noop } from "lodash";
 import type { FC } from "react";
 import { useReducer, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
+import type { FieldValues, Resolver } from "react-hook-form";
 import { z } from "zod";
 
 type App = RouterOutputs["viewer"]["apps"]["listLocal"][number];
@@ -202,8 +204,8 @@ const EditKeysModal: FC<{
   const { dirName, slug, type, isOpen, keys, handleModelClose, fromEnabled, appName } = props;
   const appKeySchema = appKeysSchemas[dirName as keyof typeof appKeysSchemas];
 
-  const formMethods = useForm({
-    resolver: zodResolver(appKeySchema),
+  const formMethods = useForm<FieldValues>({
+    resolver: zodResolver(appKeySchema) as unknown as Resolver<FieldValues>,
   });
 
   const saveKeysMutation = trpc.viewer.apps.saveKeys.useMutation({

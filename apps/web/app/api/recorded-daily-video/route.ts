@@ -15,6 +15,7 @@ import {
   submitBatchProcessorTranscriptionJob,
 } from "@calcom/features/conferencing/lib/videoClient";
 import { WEBAPP_URL } from "@calcom/lib/constants";
+import { timingSafeEqualStrings } from "@calcom/lib/crypto";
 import { getTeamIdFromEventType } from "@calcom/lib/getTeamIdFromEventType";
 import { HttpError } from "@calcom/lib/http-error";
 import logger from "@calcom/lib/logger";
@@ -34,6 +35,7 @@ import {
   triggerRecordingReadyWebhook,
   triggerTranscriptionGeneratedWebhook,
 } from "@calcom/web/lib/daily-webhook/triggerWebhooks";
+import { readRequestJson } from "app/api/parseRequestData";
 
 const log = logger.getSubLogger({ prefix: ["daily-video-webhook-handler"] });
 
@@ -52,7 +54,7 @@ const getProxyDownloadLinkOfCalVideo = async (recordingId: string) => {
 };
 
 export async function postHandler(request: NextRequest) {
-  const body = await request.json();
+  const body = await readRequestJson(request);
 
   if (testRequestSchema.safeParse(body).success) {
     return NextResponse.json({ message: "Test request successful" });
@@ -70,7 +72,7 @@ export async function postHandler(request: NextRequest) {
     const webhookTimestamp = headersList.get("x-webhook-timestamp");
     const computed_signature = computeSignature(hmacSecret, body, webhookTimestamp);
 
-    if (headersList.get("x-webhook-signature") !== computed_signature) {
+    if (!timingSafeEqualStrings(headersList.get("x-webhook-signature"), computed_signature)) {
       return NextResponse.json({ message: "Signature does not match" }, { status: 403 });
     }
   }

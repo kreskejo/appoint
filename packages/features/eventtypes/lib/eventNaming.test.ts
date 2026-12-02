@@ -591,5 +591,72 @@ describe("event tests", () => {
       const result = updateHostInEventName(eventName, oldHost, newHost);
       expect(result).toBe("John and Jane.Smith and John_Doe");
     });
+
+    it("should correctly replace host names starting or ending with non-ASCII letters", () => {
+      const result1 = updateHostInEventName("Meeting with Émile Zola", "Émile Zola", "Bob Smith");
+      expect(result1).toBe("Meeting with Bob Smith");
+
+      const result2 = updateHostInEventName("Meeting with Ömer Yilmaz", "Ömer Yilmaz", "Bob Smith");
+      expect(result2).toBe("Meeting with Bob Smith");
+
+      const result3 = updateHostInEventName("Meeting with Zoë Kravitz", "Zoë Kravitz", "Bob Smith");
+      expect(result3).toBe("Meeting with Bob Smith");
+
+      const result4 = updateHostInEventName("Meeting with 李雷", "李雷", "Bob Smith");
+      expect(result4).toBe("Meeting with Bob");
+    });
+
+    it("should not corrupt words containing non-ASCII names as substrings", () => {
+      const result = updateHostInEventName("Meeting with Renée", "René Dupont", "Bob Smith");
+      expect(result).toBe("Meeting with Renée");
+    });
+
+    it("should not replace host inside snake_case names when only matching a single part", () => {
+      const result = updateHostInEventName("Meeting with John_Doe", "John", "Jane");
+      expect(result).toBe("Meeting with John_Doe");
+    });
+  });
+});
+
+describe("getEventName bounds (R2B-15)", () => {
+  const t = ((key: string) => key) as unknown as TFunction;
+  const base = { attendeeName: "example attendee", eventType: "example event type", host: "example host", t };
+  const time = (fn: () => unknown) => {
+    const startedAt = performance.now();
+    fn();
+    return performance.now() - startedAt;
+  };
+
+  it("still fills booking field variables, each occurrence once", () => {
+    const result = event.getEventName({
+      ...base,
+      eventName: "{company} - {company} with {name} {unknown}!",
+      bookingFields: { company: "ACME {name}", name: { firstName: "Jane", lastName: "Doe" } },
+    });
+    expect(result).toBe("ACME {name} - ACME {name} with Jane Doe !");
+  });
+
+  // 20 000 "{" made one booking take 10 s; 160 000 took 28 s offline.
+  it.each(["{", "{a", "{x}"])("is fast for a template of 160 000 x %s", (unit) => {
+    const eventName = unit.repeat(160_000);
+    let result = "";
+    expect(
+      time(() => (result = event.getEventName({ ...base, eventName, bookingFields: { x: "v" } })))
+    ).toBeLessThan(300);
+    expect(result.length).toBeLessThanOrEqual(event.MAX_EVENT_NAME_LENGTH);
+  });
+
+  it("caps the expanded title", () => {
+    const result = event.getEventName({
+      ...base,
+      attendeeName: "A".repeat(255),
+      eventName: "{ATTENDEE}".repeat(100),
+    });
+    expect(result.length).toBe(event.MAX_EVENT_NAME_LENGTH);
+  });
+
+  it("validateCustomEventName is fast on unclosed braces", () => {
+    expect(time(() => event.validateCustomEventName("{".repeat(160_000)))).toBeLessThan(300);
+    expect(event.validateCustomEventName("{Organiser} and {nope}")).toBe("{nope}");
   });
 });

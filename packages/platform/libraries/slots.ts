@@ -10,12 +10,6 @@ export { BusyTimesService };
 
 export { NoSlotsNotificationService };
 
-// Round-robin slot validation removed (EE feature) — stub for API v2
-export async function validateRoundRobinSlotAvailability(
-  _eventTypeId: number,
-  _startDate: unknown,
-  _endDate: unknown,
-  _hosts: unknown[]
-): Promise<boolean> {
-  return true;
-}
+// The round-robin host check for slot reservations lives in API v2 itself
+// (SlotsService_2024_09_04.assertRoundRobinSlotAvailable). A stub that always answered "available" used
+// to be exported from here; it let anonymous callers reserve slots without a free host.

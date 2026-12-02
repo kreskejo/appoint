@@ -4,7 +4,8 @@ import crypto from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { authenticator } from "otplib";
+import { APP_NAME } from "@calcom/lib/constants";
+import { generateSecret, generateURI } from "otplib";
 import qrcode from "qrcode";
 
 import { ErrorCode } from "@calcom/features/auth/lib/ErrorCode";
@@ -66,7 +67,7 @@ async function postHandler(req: NextRequest) {
 
   // This generates a secret 32 characters in length. Do not modify the number of
   // bytes without updating the sanity checks in the enable and login endpoints.
-  const secret = authenticator.generateSecret(20);
+  const secret = generateSecret({ length: 20 });
 
   // Generate backup codes with 10 character length
   const backupCodes = Array.from(Array(10), () => crypto.randomBytes(5).toString("hex"));
@@ -83,7 +84,7 @@ async function postHandler(req: NextRequest) {
   });
 
   const name = user.email || user.username || user.id.toString();
-  const keyUri = authenticator.keyuri(name, "Cal", secret);
+  const keyUri = generateURI({ issuer: APP_NAME, label: name, secret });
   const dataUri = await qrcode.toDataURL(keyUri);
 
   return NextResponse.json({ secret, keyUri, dataUri, backupCodes });

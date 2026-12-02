@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 
 import { DataTableSelectionBar, DataTableWrapper } from "@calcom/web/modules/data-table/components";
-import { IS_CALCOM } from "@calcom/lib/constants";
+import { helpUrl } from "@calcom/lib/constants";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
 import { Button } from "@calcom/ui/components/button";
 import { ConfirmationDialogContent, Dialog } from "@calcom/ui/components/dialog";
@@ -71,6 +71,7 @@ export function BlockedEntriesTable<T extends BlocklistEntry>({
 }: BlockedEntriesTableProps<T>) {
   const { t } = useLocale();
   const isSystem = scope === "system";
+  const blocklistHelpUrl = helpUrl("security/blocklist");
 
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [showDetailsSheet, setShowDetailsSheet] = useState(false);
@@ -163,12 +164,12 @@ export function BlockedEntriesTable<T extends BlocklistEntry>({
                   disabled={!isSystem && !permissions?.canCreate}>
                   {t("add")}
                 </Button>
-                {IS_CALCOM && (
+                {blocklistHelpUrl && (
                   <Button
                     StartIcon="book"
                     color="secondary"
                     onClick={() =>
-                      window.open("https://cal.com/help/security/blocklist", "_blank", "noopener,noreferrer")
+                      window.open(blocklistHelpUrl, "_blank", "noopener,noreferrer")
                     }>
                     {t("docs")}
                   </Button>

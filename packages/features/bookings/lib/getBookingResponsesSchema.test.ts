@@ -10,7 +10,7 @@ const CUSTOM_EMAIL_VALIDATION_ERROR_MSG = "email_validation_error";
 const CUSTOM_URL_VALIDATION_ERROR_MSG = "url_validation_error";
 const CUSTOM_EMAIL_EXCLUDED_ERROR_MSG = "exclude_emails_match_found_error_message";
 const CUSTOM_EMAIL_REQUIRED_ERROR_MSG = "require_emails_no_match_found_error_message";
-const ZOD_REQUIRED_FIELD_ERROR_MSG = "Required";
+const ZOD_REQUIRED_FIELD_ERROR_MSG = "Invalid input: expected string, received undefined";
 
 function expectResponsesToBe(
   parsedResponses: z.SafeParseReturnType<typeof getBookingResponsesSchema, unknown>,
@@ -2519,5 +2519,34 @@ describe("getBookingResponsesPartialSchema - Prefill validation", () => {
     });
 
     expect(parsedResponses.success).toBe(true);
+  });
+});
+
+describe("getBookingResponsesSchema - priced number field (AS-02)", () => {
+  const schema = getBookingResponsesSchema({
+    bookingFields: [
+      { name: "name", type: "name", required: true },
+      { name: "email", type: "email", required: true },
+      { name: "extraSeats", type: "number", required: false, price: 10 },
+      { name: "temperature", type: "number", required: false },
+    ] as unknown as z.infer<typeof eventTypeBookingFields> & z.BRAND<"HAS_SYSTEM_FIELDS">,
+    view: "ALL_VIEWS",
+  });
+  const base = { name: "test", email: "test@test.com" };
+
+  test("accepts a plain quantity", async ({}) => {
+    await expect(schema.parseAsync({ ...base, extraSeats: "2" })).resolves.toEqual(
+      expect.objectContaining({ extraSeats: "2" })
+    );
+  });
+
+  test.each(["-49.99", "-1", "1e3", "abc", "Infinity"])("refuses the quantity %s", async (quantity) => {
+    const result = await schema.safeParseAsync({ ...base, extraSeats: quantity });
+    expect(result.success).toBe(false);
+  });
+
+  test("leaves number fields without a price alone", async ({}) => {
+    const result = await schema.safeParseAsync({ ...base, temperature: "-5" });
+    expect(result.success).toBe(true);
   });
 });

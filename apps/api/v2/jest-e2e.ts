@@ -1,3 +1,7 @@
+/**
+ * Loaded through ts-node, so that `require.resolve` below is available.
+ * @jest-config-loader ts-node
+ */
 import type { Config } from "jest";
 
 // Detect if sharding is being used by checking for --shard flag
@@ -21,6 +25,11 @@ const config: Config = {
   moduleFileExtensions: ["js", "json", "ts"],
   rootDir: ".",
   moduleNameMapper: {
+    // sanitize-html brings an ESM-only htmlparser2, which jest cannot require. Node itself can, so this
+    // only concerns the tests: they use the CommonJS build that is a dev dependency of this package.
+    "^htmlparser2$": require.resolve("htmlparser2"),
+    // The same for uuid, which next-auth requires. See test/shims/uuid.cjs.
+    "^uuid$": "<rootDir>/test/shims/uuid.cjs",
     "@/(.*)": "<rootDir>/src/$1",
     "test/(.*)": "<rootDir>/test/$1",
   },
@@ -50,6 +59,9 @@ const config: Config = {
       },
     ],
   ],
+  // Some suites build the whole application and a set of fixtures before their first test. On a small
+  // machine with four suites running at once that takes longer than the five seconds jest allows.
+  testTimeout: 30_000,
   workerIdleMemoryLimit: "512MB",
   maxWorkers,
   testPathIgnorePatterns: ["/dist/", "/node_modules/"],

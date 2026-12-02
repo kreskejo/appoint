@@ -21,6 +21,8 @@ import ICAL from "ical.js";
 import type { Attendee, DateArray, DurationObject } from "ics";
 import { createEvent } from "ics";
 import type { DAVAccount, DAVCalendar, DAVObject } from "tsdav";
+import { assertSuccessfulDeletion } from "./assertSuccessfulDeletion";
+import { safeFetch } from "./ssrfSafeFetch";
 import {
   createAccount,
   createCalendarObject,
@@ -34,6 +36,7 @@ import { v4 as uuidv4 } from "uuid";
 import { getLocation, getRichDescription } from "./CalEventParser";
 import { symmetricDecrypt } from "./crypto";
 import logger from "./logger";
+import { sanitizeIcsParamValue } from "./sanitizeIcsParamValue";
 
 const TIMEZONE_FORMAT = "YYYY-MM-DDTHH:mm:ss[Z]";
 const DEFAULT_CALENDAR_TYPE = "caldav";
@@ -340,6 +343,18 @@ const buildVTimezone = (timezone: string, eventStart: string): string => {
         "END:STANDARD"
       );
     }
+    // The year's first DST transition can be after the event. Establish the
+    // offset already in effect so every event has a preceding observance.
+    const initialMoment = dayjs.tz(`${eventYear}-01-01T00:00:00`, timezone);
+    const initialOffset = formatOffset(initialMoment);
+    const initialObservance = initialOffset === trueDaylightOffset ? "DAYLIGHT" : "STANDARD";
+    lines.push(
+      `BEGIN:${initialObservance}`,
+      `TZOFFSETFROM:${initialOffset}`,
+      `TZOFFSETTO:${initialOffset}`,
+      `DTSTART:${formatTransitionDtstart(initialMoment)}`,
+      `END:${initialObservance}`
+    );
   } else {
     lines.push(
       "BEGIN:STANDARD",
@@ -383,7 +398,31 @@ const injectVTimezone = (
 };
 
 const mapAttendees = (attendees: AttendeeInCalendarEvent[] | TeamMember[]): Attendee[] =>
-  attendees.map(({ email, name }) => ({ name, email, partstat: "NEEDS-ACTION" }));
+  attendees.map(({ email, name }) => ({
+    name: sanitizeIcsParamValue(name),
+    email,
+    partstat: "NEEDS-ACTION",
+  }));
+
+const CALDAV_REQUEST_TIMEOUT_MS = 30_000;
+const CALDAV_MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
+// Recurring events are expanded on the request thread of every availability lookup. The bounds per
+// event do not limit what a server can make one lookup cost, so there is one budget per lookup too.
+export const CALDAV_MAX_EVENTS_PER_LOOKUP = 20_000;
+export const CALDAV_MAX_ITERATIONS_PER_LOOKUP = 250_000;
+export const CALDAV_EXPANSION_TIME_BUDGET_MS = 5_000;
+
+/**
+ * Every request to the CalDAV server goes through this fetch, also the ones tsdav makes to URLs it
+ * takes from the server's answers (discovery redirect, principal, home set, calendar and object
+ * hrefs). safeFetch refuses connections to internal addresses at connect time, for every hop.
+ */
+const calDavFetch = ((input: unknown, init?: Record<string, unknown>) =>
+  safeFetch(String(input instanceof Request ? input.url : input), (init ?? {}) as Parameters<typeof safeFetch>[1], {
+    timeoutMs: CALDAV_REQUEST_TIMEOUT_MS,
+    maxResponseBytes: CALDAV_MAX_RESPONSE_BYTES,
+    context: "caldav",
+  })) as unknown as typeof fetch;
 
 export default abstract class BaseCalendarService implements Calendar {
   private url = "";
@@ -438,7 +477,7 @@ export default abstract class BaseCalendarService implements Calendar {
         title: event.title,
         description: event.calendarDescription,
         location: getLocation(event),
-        organizer: { email: event.organizer.email, name: event.organizer.name },
+        organizer: { email: event.organizer.email, name: sanitizeIcsParamValue(event.organizer.name) },
         attendees: this.getAttendees(event),
         /** according to https://datatracker.ietf.org/doc/html/rfc2446#section-3.2.1, in a published iCalendar component.
          * "Attendees" MUST NOT be present
@@ -478,6 +517,7 @@ export default abstract class BaseCalendarService implements Calendar {
               filename: `${uid}.ics`,
               iCalString: injectScheduleAgent(iCalStringWithTimezone),
               headers: this.headers,
+              fetch: calDavFetch,
             })
           )
       );
@@ -519,7 +559,7 @@ export default abstract class BaseCalendarService implements Calendar {
         title: event.title,
         description: getRichDescription(event),
         location: getLocation(event),
-        organizer: { email: event.organizer.email, name: event.organizer.name },
+        organizer: { email: event.organizer.email, name: sanitizeIcsParamValue(event.organizer.name) },
         attendees: this.getAttendees(event),
       });
 
@@ -553,6 +593,7 @@ export default abstract class BaseCalendarService implements Calendar {
               etag: calendarEvent?.etag,
             },
             headers: this.headers,
+            fetch: calDavFetch,
           });
         })
       ).then((responses) =>
@@ -593,14 +634,16 @@ export default abstract class BaseCalendarService implements Calendar {
 
       const eventsToDelete = events.filter((event) => event.uid === uid);
       await Promise.all(
-        eventsToDelete.map((event) => {
-          return deleteCalendarObject({
+        eventsToDelete.map(async (event) => {
+          const response = await deleteCalendarObject({
             calendarObject: {
               url: event.url,
               etag: event?.etag,
             },
             headers: this.headers,
+            fetch: calDavFetch,
           });
+          assertSuccessfulDeletion(response);
         })
       );
     } catch (reason) {
@@ -667,6 +710,15 @@ export default abstract class BaseCalendarService implements Calendar {
     // we use the userId from selectedCalendars to fetch the user's timeZone from the database primarily for all-day events without any timezone information
     const userTimeZone = userId ? await this.getUserTimezoneFromDB(userId) : "Europe/London";
     const events: { start: string; end: string }[] = [];
+    // One budget for the whole lookup, shared by all calendar objects and events
+    const expansionStartedAt = Date.now();
+    let eventBudget = CALDAV_MAX_EVENTS_PER_LOOKUP;
+    let iterationBudget = CALDAV_MAX_ITERATIONS_PER_LOOKUP;
+    const assertWithinTimeBudget = () => {
+      if (Date.now() - expansionStartedAt > CALDAV_EXPANSION_TIME_BUDGET_MS) {
+        throw new Error("Calendar events take too long to expand");
+      }
+    };
     objects.forEach((object) => {
       if (!object || object.data == null || JSON.stringify(object.data) == "{}") return;
       let vcalendar: ICAL.Component;
@@ -678,9 +730,27 @@ export default abstract class BaseCalendarService implements Calendar {
         return;
       }
       const vevents = vcalendar.getAllSubcomponents("vevent");
+      const credentialEmail = this.credential.user?.email?.toLowerCase();
       vevents.forEach((vevent) => {
+        eventBudget -= 1;
+        if (eventBudget < 0) {
+          throw new Error(`Calendars hold more than ${CALDAV_MAX_EVENTS_PER_LOOKUP} events in the requested range`);
+        }
+        assertWithinTimeBudget();
         // if event status is free or transparent, return
         if (vevent?.getFirstPropertyValue("transp") === "TRANSPARENT") return;
+
+        // Apple/CalDAV servers return invited events as TRANSP:OPAQUE regardless of the user's
+        // response, so inspect PARTSTAT to avoid blocking days for invites the user hasn't accepted
+        // (NEEDS-ACTION) or has declined.
+        if (credentialEmail) {
+          const myAttendee = vevent.getAllProperties("attendee").find((prop) => {
+            const value = prop.getFirstValue();
+            return typeof value === "string" && value.toLowerCase() === `mailto:${credentialEmail}`;
+          });
+          const partstat = myAttendee?.getParameter("partstat");
+          if (partstat === "NEEDS-ACTION" || partstat === "DECLINED") return;
+        }
 
         const event = new ICAL.Event(vevent);
         const dtstartProperty = vevent.getFirstProperty("dtstart");
@@ -737,7 +807,6 @@ export default abstract class BaseCalendarService implements Calendar {
         applyTravelDuration(event, getTravelDurationInSeconds(vevent, this.log));
 
         if (event.isRecurring()) {
-          let maxIterations = 365;
           if (["HOURLY", "SECONDLY", "MINUTELY"].includes(event.getRecurrenceTypes())) {
             logger.warn(`Won't handle [${event.getRecurrenceTypes()}] recurrence`);
             return;
@@ -745,25 +814,47 @@ export default abstract class BaseCalendarService implements Calendar {
 
           const start = dayjs(dateFrom);
           const end = dayjs(dateTo);
-          const startDate = ICAL.Time.fromDateTimeString(startISOString);
-          startDate.hour = event.startDate.hour;
-          startDate.minute = event.startDate.minute;
-          startDate.second = event.startDate.second;
-          const iterator = event.iterator(startDate);
+          // Anchor iterator at event's true DTSTART so weekday and frequency rules
+          // (such as FREQ=WEEKLY without explicit BYDAY) evaluate correctly per RFC 5545
+          const iterator = event.iterator();
           let current: ICAL.Time;
           let currentEvent: ReturnType<typeof event.getOccurrenceDetails> | undefined;
           let currentStart: ReturnType<typeof dayjs> | null = null;
           let currentError: string | undefined;
+          let maxOccurrences = 5000;
+          // The iterator starts at DTSTART, so occurrences before the query window are walked too.
+          // Bound that walk: a series starting centuries ago must not stall the availability lookup.
+          let maxIterations = 50_000;
+          // Two days of slack cover any zone conversion applied to the occurrence further down.
+          const skipBeforeMs = start.valueOf() - 2 * 24 * 60 * 60 * 1000;
+          const eventDurationMs = Math.max(event.duration.toSeconds(), 0) * 1000;
+          const nextOccurrence = (): ICAL.Time | null => {
+            try {
+              // this iterator was poorly implemented, normally done is expected to be returned
+              return iterator.next();
+            } catch (error) {
+              // ical.js throws on series it cannot expand; skip the event, keep the other events
+              this.log.error("error expanding recurring event", error);
+              return null;
+            }
+          };
 
-          while (
-            maxIterations > 0 &&
-            (currentStart === null || currentStart.isAfter(end) === false) &&
-            // this iterator was poorly implemented, normally done is expected to be
-            // returned
-            (current = iterator.next())
-          ) {
+          while (maxOccurrences > 0 && maxIterations > 0) {
+            const next = nextOccurrence();
+            if (!next) break;
+            current = next;
             maxIterations -= 1;
-
+            iterationBudget -= 1;
+            if (iterationBudget < 0) {
+              throw new Error(
+                `Recurring calendar events need more than ${CALDAV_MAX_ITERATIONS_PER_LOOKUP} steps to expand`
+              );
+            }
+            // The clock is read every 256 steps: a step costs far less than reading it
+            if ((iterationBudget & 0xff) === 0) assertWithinTimeBudget();
+            // Occurrences that end well before the window cannot overlap it. Skip them without
+            // building occurrence details, which costs far more than advancing the iterator.
+            if (current.toJSDate().getTime() + eventDurationMs < skipBeforeMs) continue;
             try {
               // @see https://github.com/mozilla-comm/ical.js/issues/514
               currentEvent = event.getOccurrenceDetails(current);
@@ -773,7 +864,8 @@ export default abstract class BaseCalendarService implements Calendar {
                 this.log.error("error", error);
               }
             }
-            if (!currentEvent) return;
+            if (!currentEvent) break;
+
             // do not mix up caldav and icalendar! For the recurring events here, the timezone
             // provided is relevant, not as pointed out in https://datatracker.ietf.org/doc/html/rfc4791#section-9.6.5
             // where recurring events are always in utc (in caldav!). Thus, apply the time zone here.
@@ -784,15 +876,24 @@ export default abstract class BaseCalendarService implements Calendar {
             }
             currentStart = dayjs(currentEvent.startDate.toJSDate());
 
-            if (currentStart.isBetween(start, end) === true) {
+            if (currentStart.isAfter(end)) {
+              break;
+            }
+
+            const currentEnd = dayjs(currentEvent.endDate.toJSDate());
+            if (currentStart.isBefore(end) && currentEnd.isAfter(start)) {
+              maxOccurrences -= 1;
               events.push({
                 start: currentStart.toISOString(),
-                end: dayjs(currentEvent.endDate.toJSDate()).toISOString(),
+                end: currentEnd.toISOString(),
               });
             }
           }
+          if (maxOccurrences <= 0) {
+            logger.warn("Exceeded max occurrences limit for recurring event within query window");
+          }
           if (maxIterations <= 0) {
-            logger.warn("Could not find any occurrence for recurring event in 365 iterations");
+            this.log.warn("Recurring event starts too far before the query window to be expanded");
           }
           return;
         }
@@ -822,6 +923,7 @@ export default abstract class BaseCalendarService implements Calendar {
       const calendars = (await fetchCalendars({
         account,
         headers: this.headers,
+        fetch: calDavFetch,
       })) /** @url https://github.com/natelindev/tsdav/pull/139 */ as (Omit<DAVCalendar, "displayName"> & {
         displayName?: string | Record<string, unknown>;
       })[];
@@ -877,6 +979,7 @@ export default abstract class BaseCalendarService implements Calendar {
           url: sc.externalId,
         },
         headers,
+        fetch: calDavFetch,
         expand: true,
         timeRange: {
           start: startISOString,
@@ -895,6 +998,7 @@ export default abstract class BaseCalendarService implements Calendar {
                 url: sc.externalId,
               },
               headers,
+              fetch: calDavFetch,
               expand: false,
               timeRange: {
                 start: startISOString,
@@ -920,6 +1024,54 @@ export default abstract class BaseCalendarService implements Calendar {
     return flatResult as DAVObject[];
   }
 
+  private parseCalendarObjects(objects: DAVObject[]) {
+    return objects
+      .filter((e) => !!e.data)
+      .map((object) => {
+        const jcalData = ICAL.parse(sanitizeCalendarObject(object));
+
+        const vcalendar = new ICAL.Component(jcalData);
+
+        const vevent = vcalendar.getFirstSubcomponent("vevent");
+        const event = new ICAL.Event(vevent);
+
+        const calendarTimezone =
+          vcalendar.getFirstSubcomponent("vtimezone")?.getFirstPropertyValue<string>("tzid") || "";
+
+        const startDate = calendarTimezone
+          ? dayjs.tz(event.startDate.toString(), calendarTimezone)
+          : new Date(event.startDate.toUnixTime() * 1000);
+
+        const endDate = calendarTimezone
+          ? dayjs.tz(event.endDate.toString(), calendarTimezone)
+          : new Date(event.endDate.toUnixTime() * 1000);
+
+        return {
+          uid: event.uid,
+          etag: object.etag ?? "",
+          url: object.url,
+          summary: event.summary,
+          description: event.description,
+          location: event.location,
+          sequence: event.sequence,
+          startDate,
+          endDate,
+          duration: {
+            weeks: event.duration.weeks,
+            days: event.duration.days,
+            hours: event.duration.hours,
+            minutes: event.duration.minutes,
+            seconds: event.duration.seconds,
+            isNegative: event.duration.isNegative,
+          },
+          organizer: event.organizer,
+          attendees: event.attendees.map((a) => a.getValues()),
+          recurrenceId: event.recurrenceId,
+          timezone: calendarTimezone,
+        };
+      });
+  }
+
   private async getEvents(
     calId: string,
     dateFrom: string | null,
@@ -940,54 +1092,10 @@ export default abstract class BaseCalendarService implements Calendar {
               }
             : undefined,
         headers: this.headers,
+        fetch: calDavFetch,
       });
 
-      const events = objects
-        .filter((e) => !!e.data)
-        .map((object) => {
-          const jcalData = ICAL.parse(sanitizeCalendarObject(object));
-
-          const vcalendar = new ICAL.Component(jcalData);
-
-          const vevent = vcalendar.getFirstSubcomponent("vevent");
-          const event = new ICAL.Event(vevent);
-
-          const calendarTimezone =
-            vcalendar.getFirstSubcomponent("vtimezone")?.getFirstPropertyValue<string>("tzid") || "";
-
-          const startDate = calendarTimezone
-            ? dayjs.tz(event.startDate.toString(), calendarTimezone)
-            : new Date(event.startDate.toUnixTime() * 1000);
-
-          const endDate = calendarTimezone
-            ? dayjs.tz(event.endDate.toString(), calendarTimezone)
-            : new Date(event.endDate.toUnixTime() * 1000);
-
-          return {
-            uid: event.uid,
-            etag: object.etag,
-            url: object.url,
-            summary: event.summary,
-            description: event.description,
-            location: event.location,
-            sequence: event.sequence,
-            startDate,
-            endDate,
-            duration: {
-              weeks: event.duration.weeks,
-              days: event.duration.days,
-              hours: event.duration.hours,
-              minutes: event.duration.minutes,
-              seconds: event.duration.seconds,
-              isNegative: event.duration.isNegative,
-            },
-            organizer: event.organizer,
-            attendees: event.attendees.map((a) => a.getValues()),
-            recurrenceId: event.recurrenceId,
-            timezone: calendarTimezone,
-          };
-        });
-      return events;
+      return this.parseCalendarObjects(objects);
     } catch (reason) {
       logger.error(reason);
       throw reason;
@@ -1000,7 +1108,14 @@ export default abstract class BaseCalendarService implements Calendar {
     const calendars = await this.listCalendars();
 
     for (const cal of calendars) {
-      const calEvents = await this.getEvents(cal.externalId, null, null, [`${cal.externalId}${uid}.ics`]);
+      const objectUrl = `${cal.externalId}${uid}.ics`;
+      let calEvents = await this.getEvents(cal.externalId, null, null, [objectUrl]);
+
+      // Some servers answer the calendar-multiget REPORT with no object although it exists. The event
+      // would then never be updated or deleted, so the object is read directly from its known address.
+      if (calEvents.length === 0) {
+        calEvents = await this.getEventByUrl(objectUrl);
+      }
 
       for (const ev of calEvents) {
         events.push(ev);
@@ -1008,6 +1123,27 @@ export default abstract class BaseCalendarService implements Calendar {
     }
 
     return events;
+  }
+
+  private async getEventByUrl(objectUrl: string) {
+    const response = await calDavFetch(objectUrl, { method: "GET", headers: this.headers });
+
+    // The address is built for every calendar of the account, so "not found" is the normal answer for
+    // all calendars but one, and a calendar that refuses the read holds nothing to update or delete.
+    if (!response.ok) {
+      if (response.status !== 404 && response.status !== 410) {
+        this.log.warn("Reading calendar object directly failed", { status: response.status });
+      }
+      return [];
+    }
+
+    const data = await response.text();
+    if (!data.includes("BEGIN:VCALENDAR")) {
+      return [];
+    }
+
+    // Without an ETag header the object is updated or deleted unconditionally: tsdav drops an empty If-Match.
+    return this.parseCalendarObjects([{ url: objectUrl, etag: response.headers.get("etag") ?? "", data }]);
   }
 
   private async getAccount(): Promise<DAVAccount> {
@@ -1018,6 +1154,7 @@ export default abstract class BaseCalendarService implements Calendar {
         credentials: this.credentials,
       },
       headers: this.headers,
+      fetch: calDavFetch,
     });
   }
 }

@@ -2,7 +2,6 @@ import type {
   SingleSelectFilterValue,
   MultiSelectFilterValue,
   TextFilterValue,
-  FilterValue,
   NumberFilterValue,
   DateRangeFilterValue,
   FacetedValue,
@@ -50,78 +49,12 @@ export const isTextFilterValue = (filterValue: unknown): filterValue is TextFilt
   return ZTextFilterValue.safeParse(filterValue).success;
 };
 
-const isAllString = (array: (string | number)[]): array is string[] => {
-  return array.every((value) => typeof value === "string");
-};
-
-const isAllNumber = (array: (string | number)[]): array is number[] => {
-  return array.every((value) => typeof value === "number");
-};
-
-export const multiSelectFilter = (cellValue: unknown | undefined, filterValue: MultiSelectFilterValue) => {
-  const cellValueArray = Array.isArray(cellValue) ? cellValue : [cellValue];
-
-  const filterValueArray = filterValue.data;
-  if (!filterValueArray || filterValueArray.length === 0) {
-    return true;
-  }
-
-  if (isAllString(filterValueArray) && isAllString(cellValueArray)) {
-    return cellValueArray.some((v) => filterValueArray.includes(v));
-  } else if (isAllNumber(filterValueArray) && isAllNumber(cellValueArray)) {
-    return cellValueArray.some((v) => filterValueArray.includes(v));
-  }
-
-  return false;
-};
-
 export const isMultiSelectFilterValue = (filterValue: unknown): filterValue is MultiSelectFilterValue => {
   return ZMultiSelectFilterValue.safeParse(filterValue).success;
 };
 
-export const singleSelectFilter = (cellValue: unknown | undefined, filterValue: SingleSelectFilterValue) => {
-  return filterValue.data === cellValue;
-};
-
 export const isSingleSelectFilterValue = (filterValue: unknown): filterValue is SingleSelectFilterValue => {
   return ZSingleSelectFilterValue.safeParse(filterValue).success;
-};
-
-export const numberFilter = (cellValue: unknown, filterValue: NumberFilterValue) => {
-  if (typeof cellValue !== "number") {
-    return false;
-  }
-
-  switch (filterValue.data.operator) {
-    case "eq":
-      return cellValue === filterValue.data.operand;
-    case "neq":
-      return cellValue !== filterValue.data.operand;
-    case "gt":
-      return cellValue > filterValue.data.operand;
-    case "gte":
-      return cellValue >= filterValue.data.operand;
-    case "lt":
-      return cellValue < filterValue.data.operand;
-    case "lte":
-      return cellValue <= filterValue.data.operand;
-  }
-
-  return false;
-};
-
-export const dateRangeFilter = (cellValue: unknown, filterValue: DateRangeFilterValue) => {
-  if (!(cellValue instanceof Date)) {
-    return false;
-  }
-
-  if (!filterValue.data.startDate || !filterValue.data.endDate) {
-    return true;
-  }
-
-  const cellValueStr = cellValue.toISOString();
-
-  return filterValue.data.startDate <= cellValueStr && filterValue.data.endDate >= cellValueStr;
 };
 
 export const isNumberFilterValue = (filterValue: unknown): filterValue is NumberFilterValue => {
@@ -130,21 +63,6 @@ export const isNumberFilterValue = (filterValue: unknown): filterValue is Number
 
 export const isDateRangeFilterValue = (filterValue: unknown): filterValue is DateRangeFilterValue => {
   return ZDateRangeFilterValue.safeParse(filterValue).success;
-};
-
-export const dataTableFilter = (cellValue: unknown, filterValue: FilterValue) => {
-  if (isSingleSelectFilterValue(filterValue)) {
-    return singleSelectFilter(cellValue, filterValue);
-  } else if (isMultiSelectFilterValue(filterValue)) {
-    return multiSelectFilter(cellValue, filterValue);
-  } else if (isTextFilterValue(filterValue)) {
-    return textFilter(cellValue, filterValue);
-  } else if (isNumberFilterValue(filterValue)) {
-    return numberFilter(cellValue, filterValue);
-  } else if (isDateRangeFilterValue(filterValue)) {
-    return dateRangeFilter(cellValue, filterValue);
-  }
-  return false;
 };
 
 export const convertFacetedValuesToMap = (array: FacetedValue[]) => {

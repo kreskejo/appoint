@@ -12,10 +12,10 @@ import metadata from "../_metadata";
 import GoogleCalendarService from "../lib/CalendarService";
 import { createBookingAndFetchGCalEvent, deleteBookingAndEvent, assertValueExists } from "./testUtils";
 
-test.describe("Google Calendar", async () => {
+test.describe("Google Calendar", () => {
   // Skip till the tests are flaky
   // eslint-disable-next-line playwright/no-skipped-test
-  test.describe.skip("Test using the primary calendar", async () => {
+  test.describe.skip("Test using the primary calendar", () => {
     let qaUsername: string;
     let qaGCalCredential: CredentialForCalendarServiceWithEmail;
     test.beforeAll(async () => {

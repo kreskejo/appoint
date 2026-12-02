@@ -62,17 +62,19 @@ export const updateClientHandler = async ({ ctx, input }: UpdateClientOptions) =
   if (updateFields.logo !== undefined) updateData.logo = updateFields.logo ?? undefined;
   if (updateFields.websiteUrl !== undefined) updateData.websiteUrl = updateFields.websiteUrl ?? undefined;
 
-  if (Object.keys(updateData).length > 0) {
-    await oAuthClientRepository.update(clientId, updateData);
+  // The admin approved what the consent screen shows and where the code is sent. If any of the reviewed
+  // fields changes on an APPROVED client, reset to PENDING for re-approval — before the new values are
+  // stored, so that they are never served as approved.
+  const reviewedFields = ["redirectUri", "name", "logo", "websiteUrl", "purpose"] as const;
+  const reviewedFieldChanged = reviewedFields.some(
+    (field) => updateData[field] !== undefined && updateData[field] !== existingClient[field]
+  );
+  if (reviewedFieldChanged && existingClient.status === OAuthClientStatus.APPROVED) {
+    await oAuthClientRepository.updateStatus(clientId, OAuthClientStatus.PENDING);
   }
 
-  // If redirectUri changed on an APPROVED client, reset to PENDING for re-approval
-  if (
-    updateFields.redirectUri !== undefined &&
-    existingClient.status === OAuthClientStatus.APPROVED &&
-    updateFields.redirectUri !== existingClient.redirectUri
-  ) {
-    await oAuthClientRepository.updateStatus(clientId, OAuthClientStatus.PENDING);
+  if (Object.keys(updateData).length > 0) {
+    await oAuthClientRepository.update(clientId, updateData);
   }
 
   const updated = await oAuthClientRepository.findByClientId(clientId);

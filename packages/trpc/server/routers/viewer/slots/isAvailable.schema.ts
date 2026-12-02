@@ -1,12 +1,17 @@
 import { z } from "zod";
 
+import { MAX_IS_AVAILABLE_SLOTS } from "./limits";
+
 export const ZIsAvailableInputSchema = z.object({
-  slots: z.array(
-    z.object({
-      utcStartIso: z.string(),
-      utcEndIso: z.string(),
-    })
-  ),
+  // The handler compares every slot with every reservation; keep the list bounded.
+  slots: z
+    .array(
+      z.object({
+        utcStartIso: z.string().max(64),
+        utcEndIso: z.string().max(64),
+      })
+    )
+    .max(MAX_IS_AVAILABLE_SLOTS),
   eventTypeId: z.number().int(),
 });
 

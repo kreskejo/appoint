@@ -33,7 +33,7 @@ function parseZodErrorIssues(issues: ZodIssue[]): string {
   return issues
     .map((i) =>
       i.code === "invalid_union"
-        ? i.unionErrors.map((ue) => parseZodErrorIssues(ue.issues)).join("; ")
+        ? i.errors.map((unionIssues) => parseZodErrorIssues(unionIssues)).join("; ")
         : i.code === "unrecognized_keys"
           ? i.message
           : `${i.path.length ? `${i.code} in '${i.path}': ` : ""}${i.message}`
@@ -206,6 +206,13 @@ function getServerErrorFromPrismaError(
 ) {
   if (cause.code === "P2025") {
     return getHttpError({ statusCode: 404, cause, traceId, tracedData });
+  }
+  // P2002 is a unique-constraint violation — semantically a conflict with the current state of the
+  // resource (e.g. two concurrent bookings colliding on the unique booking uid), not a malformed
+  // request. Map it to 409 rather than the default 400. The status must be decided here, before
+  // redactError strips the Prisma `.code` from the error in production.
+  if (cause.code === "P2002") {
+    return getHttpError({ statusCode: 409, cause, traceId, tracedData });
   }
   return getHttpError({ statusCode: 400, cause, traceId, tracedData });
 }

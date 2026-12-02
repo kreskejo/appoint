@@ -34,15 +34,17 @@ export const useAddVerifiedEmail = (
     unknown,
     {
       email: string;
+      code: string;
     }
   >({
     mutationFn: (data) => {
-      const { email } = data;
+      const { email, code } = data;
       const emailToSend = appendClientIdToEmail(email, clientId);
 
       return http
         .post(`/atoms/emails/verified-emails`, {
           email: emailToSend,
+          code,
         })
         .then((res) => {
           return res.data;

@@ -1,6 +1,5 @@
 import getICalUID from "@calcom/emails/lib/getICalUID";
-import { WebhookVersion } from "@calcom/features/webhooks/lib/interface/IWebhookRepository";
-import type { Booking, BookingReference, EventType, Prisma, Webhook } from "@calcom/prisma/client";
+import type { Booking, BookingReference, Prisma, } from "@calcom/prisma/client";
 import { BookingStatus, CreationSource } from "@calcom/prisma/enums";
 import type { CalendarEvent, Person, VideoCallData } from "@calcom/types/Calendar";
 import { faker } from "@faker-js/faker";
@@ -9,7 +8,7 @@ import type { TFunction } from "i18next";
 export const buildVideoCallData = (callData?: Partial<VideoCallData>): VideoCallData => {
   return {
     type: faker.helpers.arrayElement(["zoom_video", "stream_video"]),
-    id: faker.datatype.uuid(),
+    id: faker.string.uuid(),
     password: faker.internet.password(),
     url: faker.internet.url(),
     ...callData,
@@ -18,13 +17,13 @@ export const buildVideoCallData = (callData?: Partial<VideoCallData>): VideoCall
 
 export const buildPerson = (person?: Partial<Person>): Person => {
   return {
-    name: faker.name.firstName(),
+    name: faker.person.firstName(),
     email: faker.internet.email(),
-    timeZone: faker.address.timeZone(),
-    username: faker.internet.userName(),
-    id: faker.datatype.number(),
+    timeZone: faker.location.timeZone(),
+    username: faker.internet.username(),
+    id: faker.number.int({ max: 99999 }),
     language: {
-      locale: faker.random.locale(),
+      locale: faker.helpers.arrayElement(["en", "de", "fr", "es"]),
       translate: ((key: string) => key) as TFunction,
     },
     ...person,
@@ -34,9 +33,9 @@ export const buildPerson = (person?: Partial<Person>): Person => {
 export const buildBooking = (
   booking?: Partial<Booking> & { references?: Partial<BookingReference>[] }
 ): Booking & { references?: Partial<BookingReference>[]; attendees?: [] } => {
-  const uid = faker.datatype.uuid();
+  const uid = faker.string.uuid();
   return {
-    id: faker.datatype.number(),
+    id: faker.number.int({ max: 99999 }),
     uid,
     userId: null,
     eventTypeId: null,
@@ -81,150 +80,11 @@ export const buildBooking = (
   };
 };
 
-export const buildEventType = (eventType?: Partial<EventType>): EventType => {
-  return {
-    id: faker.datatype.number(),
-    title: faker.lorem.sentence(),
-    slug: faker.lorem.slug(),
-    description: faker.lorem.paragraph(),
-    interfaceLanguage: null,
-    position: 1,
-    isInstantEvent: false,
-    instantMeetingParameters: [],
-    instantMeetingExpiryTimeOffsetInSeconds: 90,
-    instantMeetingScheduleId: null,
-    locations: null,
-    length: 15,
-    offsetStart: 0,
-    hidden: false,
-    userId: null,
-    teamId: null,
-    requiresBookerEmailVerification: false,
-    canSendCalVideoTranscriptionEmails: true,
-    useEventTypeDestinationCalendarEmail: false,
-    eventName: faker.lorem.words(),
-    timeZone: null,
-    periodType: "UNLIMITED",
-    periodStartDate: null,
-    periodEndDate: null,
-    periodDays: null,
-    periodCountCalendarDays: null,
-    recurringEvent: null,
-    lockTimeZoneToggleOnBookingPage: false,
-    lockedTimeZone: null,
-    requiresConfirmation: false,
-    requiresConfirmationForFreeEmail: false,
-    requiresConfirmationWillBlockSlot: false,
-    disableGuests: false,
-    hideCalendarNotes: false,
-    hideCalendarEventDetails: false,
-    minimumBookingNotice: 120,
-    beforeEventBuffer: 0,
-    afterEventBuffer: 0,
-    onlyShowFirstAvailableSlot: false,
-    showOptimizedSlots: false,
-    seatsPerTimeSlot: null,
-    seatsShowAttendees: null,
-    disableCancelling: false,
-    disableRescheduling: false,
-    minimumRescheduleNotice: null,
-    allowReschedulingCancelledBookings: false,
-    seatsShowAvailabilityCount: null,
-    maxLeadThreshold: null,
-    includeNoShowInRRCalculation: false,
-    schedulingType: null,
-    scheduleId: null,
-    bookingLimits: null,
-    maxActiveBookingsPerBooker: null,
-    maxActiveBookingPerBookerOfferReschedule: false,
-    durationLimits: null,
-    assignAllTeamMembers: false,
-    rescheduleWithSameRoundRobinHost: false,
-    price: 0,
-    currency: "usd",
-    slotInterval: null,
-    metadata: null,
-    successRedirectUrl: null,
-    forwardParamsSuccessRedirect: true,
-    bookingFields: [],
-    parentId: null,
-    profileId: null,
-    secondaryEmailId: null,
-    isRRWeightsEnabled: false,
-    eventTypeColor: null,
-    assignRRMembersUsingSegment: false,
-    rrSegmentQueryValue: null,
-    autoTranslateDescriptionEnabled: false,
-    autoTranslateInstantMeetingTitleEnabled: true,
-    useEventLevelSelectedCalendars: false,
-    allowReschedulingPastBookings: false,
-    hideOrganizerEmail: false,
-    customReplyToEmail: null,
-    restrictionScheduleId: null,
-    useBookerTimezone: false,
-    bookingRequiresAuthentication: false,
-    createdAt: null,
-    updatedAt: null,
-    rrHostSubsetEnabled: false,
-    requiresCancellationReason: null,
-    enablePerHostLocations: false,
-    ...eventType,
-  };
-};
-
-export const buildWebhook = (webhook?: Partial<Webhook>): Webhook => {
-  return {
-    id: faker.datatype.uuid(),
-    eventTypeId: faker.datatype.number(),
-    subscriberUrl: "http://mockedURL.com",
-    payloadTemplate: null,
-    createdAt: faker.datatype.datetime(),
-    appId: null,
-    userId: null,
-    secret: faker.lorem.slug(),
-    active: true,
-    eventTriggers: [],
-    teamId: null,
-    platformOAuthClientId: null,
-    time: null,
-    timeUnit: null,
-    version: WebhookVersion.V_2021_10_20,
-    ...webhook,
-    platform: false,
-  };
-};
-
-export const buildSubscriberEvent = (booking?: Partial<Booking>) => {
-  return {
-    type: booking?.title || "",
-    title: booking?.title,
-    description: "",
-    additionalNotes: "",
-    customInputs: {},
-    startTime: booking?.startTime,
-    endTime: booking?.endTime,
-    organizer: {
-      name: "",
-      email: "",
-      timeZone: "",
-      language: {
-        locale: "en",
-      },
-    },
-    attendees: [],
-    location: "",
-    destinationCalendar: null,
-    hideCalendar: false,
-    uid: booking?.uid,
-    metadata: {},
-  };
-};
-
 export const buildCalendarEvent = (
   event?: Partial<CalendarEvent>,
   omitVideoCallData?: boolean
 ): CalendarEvent => {
-  const uid = faker.datatype.uuid();
+  const uid = faker.string.uuid();
   return {
     uid,
     iCalUID: getICalUID({ uid }),
@@ -232,7 +92,7 @@ export const buildCalendarEvent = (
     title: faker.lorem.sentence(),
     startTime: faker.date.future().toISOString(),
     endTime: faker.date.future().toISOString(),
-    location: faker.address.city(),
+    location: faker.location.city(),
     description: faker.lorem.paragraph(),
     attendees: [],
     customInputs: {},
@@ -296,10 +156,10 @@ export const buildUser = <T extends Partial<UserPayload>>(
   return {
     locked: false,
     smsLockState: "UNLOCKED",
-    name: faker.name.firstName(),
+    name: faker.person.firstName(),
     email: faker.internet.email(),
-    timeZone: faker.address.timeZone(),
-    username: faker.internet.userName(),
+    timeZone: faker.location.timeZone(),
+    username: faker.internet.username(),
     id: 0,
     allowDynamicBooking: true,
     availability: [],

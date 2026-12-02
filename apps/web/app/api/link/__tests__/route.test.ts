@@ -31,13 +31,12 @@ vi.mock("next/server", () => ({
   },
 }));
 
-vi.mock("@calcom/lib/crypto", () => ({
-  symmetricDecrypt: vi.fn().mockReturnValue(
-    JSON.stringify({
-      bookingUid: "test-booking-uid",
-      userId: 1,
-    })
-  ),
+// The token itself is covered by packages/lib/bookingLinkToken.test.ts and ./route.security.test.ts
+vi.mock("@calcom/lib/bookingLinkToken", () => ({
+  readBookingLinkToken: vi.fn().mockReturnValue({
+    bookingUid: "test-booking-uid",
+    userId: 1,
+  }),
 }));
 
 vi.mock("@calcom/prisma", () => {
@@ -45,6 +44,7 @@ vi.mock("@calcom/prisma", () => {
     id: 1,
     uid: "test-booking-uid",
     recurringEventId: null,
+    status: "PENDING",
   });
   const mockUserFindUniqueOrThrow = vi.fn().mockResolvedValue({
     id: 1,
@@ -274,6 +274,7 @@ describe("link route", () => {
         id: 1,
         uid: "test-booking-uid",
         recurringEventId: "recurring-123",
+        status: "PENDING",
       } as Awaited<ReturnType<typeof prisma.booking.findUniqueOrThrow>>);
 
       const baseUrl = "https://app.example.com/api/link?action=accept&token=encrypted-token";

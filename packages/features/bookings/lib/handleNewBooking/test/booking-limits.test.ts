@@ -43,9 +43,7 @@ describe("handleNewBooking", () => {
   describe(
     "Booking Limits",
     () => {
-      // This test fails on CI as handleNewBooking throws no_available_users_found_error error
-      // eslint-disable-next-line playwright/no-skipped-test
-      test.skip(
+      test(
         `should fail a booking if yearly booking limits are already reached
             1. year with limits reached: should fail to book
             2. following year without bookings: should create a booking in the database
@@ -122,7 +120,7 @@ describe("handleNewBooking", () => {
               await handleNewBooking({
                 bookingData: mockBookingData,
               })
-          ).rejects.toThrowError("booking_limit_reached");
+          ).rejects.toThrow("booking_limit_reached");
 
           const { dateString: yearWithoutBookingsDateString } = getDate({ yearIncrement: 2 });
 
@@ -143,14 +141,18 @@ describe("handleNewBooking", () => {
             bookingData: mockBookingDataFollowingYear,
           });
 
-          expect(createdBooking.responses).toContain({
-            email: booker.email,
-            name: booker.name,
-          });
+          expect(createdBooking.responses).toEqual(
+            expect.objectContaining({
+              email: booker.email,
+              name: booker.name,
+            })
+          );
 
-          expect(createdBooking).toContain({
-            location: "New York",
-          });
+          expect(createdBooking).toEqual(
+            expect.objectContaining({
+              location: "New York",
+            })
+          );
 
           await expectBookingToBeInDatabase({
             description: "",
@@ -244,7 +246,7 @@ describe("handleNewBooking", () => {
               await handleNewBooking({
                 bookingData: mockBookingData,
               })
-          ).rejects.toThrowError("duration_limit_reached");
+          ).rejects.toThrow("duration_limit_reached");
 
           const { dateString: yearWithoutBookingsDateString } = getDate({ yearIncrement: 2 });
 
@@ -371,7 +373,7 @@ describe("handleNewBooking", () => {
               await handleNewBooking({
                 bookingData: mockBookingData,
               })
-          ).rejects.toThrowError("booking_limit_reached");
+          ).rejects.toThrow("booking_limit_reached");
         },
         timeout
       );
@@ -458,7 +460,7 @@ describe("handleNewBooking", () => {
               await handleNewBooking({
                 bookingData: mockBookingData,
               })
-          ).rejects.toThrowError("booking_limit_reached");
+          ).rejects.toThrow("booking_limit_reached");
         },
         timeout
       );
@@ -534,7 +536,7 @@ describe("handleNewBooking", () => {
           await handleNewBooking({
             bookingData: mockBookingBeforeData,
           })
-      ).rejects.toThrowError("no_available_users_found_error");
+      ).rejects.toThrow("no_available_users_found_error");
 
       // 7:00 - 7:15 busy
       // 7:17 - 8:15 after event buffer
@@ -557,7 +559,7 @@ describe("handleNewBooking", () => {
           await handleNewBooking({
             bookingData: mockBookingAfterData,
           })
-      ).rejects.toThrowError("no_available_users_found_error");
+      ).rejects.toThrow("no_available_users_found_error");
     });
 
     test(`should throw error when booking is within a before event buffer of an existing booking
@@ -624,7 +626,7 @@ describe("handleNewBooking", () => {
           await handleNewBooking({
             bookingData: mockBookingData,
           })
-      ).rejects.toThrowError("no_available_users_found_error");
+      ).rejects.toThrow("no_available_users_found_error");
     });
   });
   test(`should throw error when booking is within a after event buffer of an existing booking
@@ -691,7 +693,7 @@ describe("handleNewBooking", () => {
         await handleNewBooking({
           bookingData: mockBookingData,
         })
-    ).rejects.toThrowError("no_available_users_found_error");
+    ).rejects.toThrow("no_available_users_found_error");
   });
 
   test(
@@ -761,7 +763,7 @@ describe("handleNewBooking", () => {
           await handleNewBooking({
             bookingData: mockBookingData,
           })
-      ).rejects.toThrowError("Attempting to book a meeting in the past.");
+      ).rejects.toThrow("Attempting to book a meeting in the past.");
     },
     timeout
   );
@@ -854,7 +856,7 @@ describe("handleNewBooking", () => {
             await handleNewBooking({
               bookingData: mockBookingData,
             })
-        ).rejects.toThrowError("booking_time_out_of_bounds_error");
+        ).rejects.toThrow("booking_time_out_of_bounds_error");
       },
       timeout
     );

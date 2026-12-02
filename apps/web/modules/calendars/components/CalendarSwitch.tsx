@@ -13,10 +13,6 @@ import type { ICalendarSwitchProps } from "@calcom/ui/components/calendar-switch
 
 type UserCalendarSwitchProps = Omit<ICalendarSwitchProps, "eventTypeId">;
 
-type EventCalendarSwitchProps = ICalendarSwitchProps & {
-  eventTypeId: number;
-};
-
 const CalendarSwitch = (props: ICalendarSwitchProps) => {
   const {
     title,
@@ -113,10 +109,6 @@ const CalendarSwitch = (props: ICalendarSwitchProps) => {
 
 export const UserCalendarSwitch = (props: UserCalendarSwitchProps) => {
   return <CalendarSwitch {...props} eventTypeId={null} />;
-};
-
-export const EventCalendarSwitch = (props: EventCalendarSwitchProps) => {
-  return <CalendarSwitch {...props} />;
 };
 
 export { CalendarSwitch };

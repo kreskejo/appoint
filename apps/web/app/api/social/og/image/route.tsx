@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import type { SatoriOptions } from "satori";
 import { z, ZodError } from "zod";
 
-import { Meeting, App, Generic, getOGImageVersion } from "@calcom/lib/OgImages";
+import { Meeting, App, Generic, getAppLogoOgImageUrl, getOGImageVersion } from "@calcom/lib/OgImages";
 import { WEBAPP_URL } from "@calcom/lib/constants";
 
 export const runtime = "edge";
@@ -120,6 +120,14 @@ async function handler(req: NextRequest) {
             logoUrl: searchParams.get("logoUrl"),
             imageType,
           });
+
+          // The logo is fetched by the server: it has to be a path of this instance
+          if (!getAppLogoOgImageUrl(logoUrl)) {
+            return new Response(JSON.stringify({ error: "Invalid parameters for app image", message: "logoUrl must be a path of this site" }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
 
           // Get SVG hash for the app
           const svgHashesModule = await import("@calcom/web/public/app-store/svg-hashes.json");

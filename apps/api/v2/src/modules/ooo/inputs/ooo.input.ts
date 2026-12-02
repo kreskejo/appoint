@@ -1,7 +1,7 @@
 import { BadRequestException } from "@nestjs/common";
 import { ApiProperty, ApiPropertyOptional, PartialType } from "@nestjs/swagger";
 import { Transform } from "class-transformer";
-import { IsDate, IsInt, IsOptional, IsString, IsEnum, isDate } from "class-validator";
+import { IsDate, IsInt, IsOptional, IsString, IsEnum, } from "class-validator";
 
 import { SkipTakePagination } from "@calcom/platform-types";
 
@@ -115,14 +115,3 @@ export class GetOutOfOfficeEntryFiltersDTO extends SkipTakePagination {
   sortEnd?: SortOrderType;
 }
 
-export class GetOrgUsersOutOfOfficeEntryFiltersDTO extends GetOutOfOfficeEntryFiltersDTO {
-  @IsString()
-  @IsOptional()
-  @ApiProperty({
-    type: String,
-    required: false,
-    description: "Filter ooo entries by the user email address. user must be within your organization.",
-    example: "example@domain.com",
-  })
-  email?: string;
-}

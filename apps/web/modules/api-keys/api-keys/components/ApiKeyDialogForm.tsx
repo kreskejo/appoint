@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
+import type { FieldErrors, ResolverResult } from "react-hook-form";
 
 import dayjs from "@calcom/dayjs";
 import type { TApiKeys } from "~/api-keys/api-keys/components/ApiKeyListItem";
@@ -60,14 +60,14 @@ export default function ApiKeyDialogForm({
     mode: "onChange",
     criteriaMode: "all",
     resolver: (values) => {
-      const errors: { note?: { type: string; message: string } } = {};
+      const errors: FieldErrors<typeof values> = {};
       if (values.note && values.note.length > API_NAME_LENGTH_MAX_LIMIT) {
         errors.note = {
           type: "maxLength",
           message: t("api_key_name_too_long", { max: API_NAME_LENGTH_MAX_LIMIT }),
         };
       }
-      return { values, errors };
+      return { values, errors } as ResolverResult<typeof values>;
     },
   });
   const watchNeverExpires = form.watch("neverExpires");
@@ -160,13 +160,6 @@ export default function ApiKeyDialogForm({
                 <div className="border-emphasis relative flex w-full items-start rounded-[10px] border p-4 text-sm">
                   {t("api_key_modal_subtitle")}
                 </div>
-                <Link
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href="https://cal.com/integrate"
-                  className="border-subtle relative flex w-full items-start rounded-[10px] border p-4 text-sm">
-                  {t("api_key_modal_subtitle_platform")}
-                </Link>
               </div>
             ) : (
               <p className="text-subtle mb-5 mt-1 text-sm">{t("api_key_modal_subtitle")}</p>

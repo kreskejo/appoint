@@ -1,3 +1,4 @@
+import { PermissionsGuard } from "@/modules/auth/guards/permissions/permissions.guard";
 import {
   GOOGLE_CALENDAR_ID,
   GOOGLE_CALENDAR_TYPE,
@@ -38,7 +39,11 @@ describe("Conferencing Endpoints", () => {
         Test.createTestingModule({
           imports: [AppModule, PrismaModule, UsersModule, TokensModule],
         })
-      ).compile();
+      )
+          // The mocked authentication records no auth method; OAuth client permissions have a spec of their own.
+          .overrideGuard(PermissionsGuard)
+          .useValue({ canActivate: () => true })
+          .compile();
 
       userRepositoryFixture = new UserRepositoryFixture(moduleRef);
       credentialsRepositoryFixture = new CredentialsRepositoryFixture(moduleRef);

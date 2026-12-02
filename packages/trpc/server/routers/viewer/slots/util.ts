@@ -37,6 +37,7 @@ import type { BookingRepository } from "@calcom/features/bookings/repositories/B
 import type { BusyTimesService } from "@calcom/features/busyTimes/services/getBusyTimes";
 import type { getBusyTimesService } from "@calcom/features/di/containers/BusyTimes";
 import { getDefaultEvent } from "@calcom/features/eventtypes/lib/defaultEvents";
+import { getDefinedBufferTimes } from "@calcom/features/eventtypes/lib/getDefinedBufferTimes";
 import type { EventTypeRepository } from "@calcom/features/eventtypes/repositories/eventTypeRepository";
 import type { PrismaOOORepository } from "@calcom/features/ooo/repositories/PrismaOOORepository";
 import type { IRedisService } from "@calcom/features/redis/IRedisService";
@@ -73,6 +74,7 @@ import { TRPCError } from "@trpc/server";
 import type { Logger } from "tslog";
 import { v4 as uuid } from "uuid";
 import type { TGetScheduleInputSchema } from "./getSchedule.schema";
+import { assertSlotsInputWithinBounds, getAllowedDuration } from "./limits";
 import type { GetScheduleOptions } from "./types";
 
 const log = logger.getSubLogger({ prefix: ["[slots/util]"] });
@@ -725,11 +727,23 @@ export class AvailableSlotsService {
     const userIdAndEmailMap = new Map(usersWithCredentials.map((user) => [user.id, user.email]));
     const allUserIds = Array.from(userIdAndEmailMap.keys());
 
+    // Widen the window used to fetch existing bookings by the largest possible buffer, so a booking
+    // that ends just before the requested window but whose after-event buffer reaches into it (or
+    // starts just after but whose before-event buffer reaches back) is still fetched and can block
+    // the edge slots. The default presets top out at 120 min, but an event type's own buffer can be
+    // larger, so take the max of both.
+    const definedBufferTimes = getDefinedBufferTimes();
+    const defaultMaxBuffer = definedBufferTimes[definedBufferTimes.length - 1];
+    const eventMaxBuffer = Math.max(eventType?.beforeEventBuffer ?? 0, eventType?.afterEventBuffer ?? 0);
+    const maxBuffer = Math.max(defaultMaxBuffer, eventMaxBuffer);
+    const startTimeAdjustedWithMaxBuffer = dayjs(startTimeDate).subtract(maxBuffer, "minute").toDate();
+    const endTimeAdjustedWithMaxBuffer = dayjs(endTimeDate).add(maxBuffer, "minute").toDate();
+
     const bookingRepo = this.dependencies.bookingRepo;
     const [currentBookingsAllUsers, outOfOfficeDaysAllUsers] = await Promise.all([
       bookingRepo.findAllExistingBookingsForEventTypeBetween({
-        startDate: startTimeDate,
-        endDate: endTimeDate,
+        startDate: startTimeAdjustedWithMaxBuffer,
+        endDate: endTimeAdjustedWithMaxBuffer,
         eventTypeId: eventType.id,
         seatedEvent: Boolean(eventType.seatsPerTimeSlot),
         userIdAndEmailMap,
@@ -887,6 +901,8 @@ export class AvailableSlotsService {
   }
 
   getAvailableSlots(options: GetScheduleOptions) {
+    // Before the cache and before any work: refuse lookups no booking page would make.
+    assertSlotsInputWithinBounds(options.input);
     const fn = withReporting(
       withSlotsCache(this.dependencies.redisClient, this._getAvailableSlots.bind(this)),
       "getAvailableSlots"
@@ -894,7 +910,9 @@ export class AvailableSlotsService {
     return fn(options);
   }
 
-  async _getAvailableSlots({ input, ctx }: GetScheduleOptions): Promise<IGetAvailableSlots> {
+  async _getAvailableSlots({ input: rawInput, ctx }: GetScheduleOptions): Promise<IGetAvailableSlots> {
+    assertSlotsInputWithinBounds(rawInput);
+    let input = rawInput;
     const {
       _enableTroubleshooter: enableTroubleshooter = false,
       _bypassCalendarBusyTimes: bypassBusyCalendarTimes = false,
@@ -917,6 +935,17 @@ export class AvailableSlotsService {
     if (!eventType) {
       throw new TRPCError({ code: "NOT_FOUND" });
     }
+
+    // Only a slot length the event type offers is used; see getAllowedDuration.
+    input = {
+      ...input,
+      duration: getAllowedDuration({
+        requestedDuration: input.duration,
+        eventLength: eventType.length,
+        multipleDuration: (eventType.metadata as { multipleDuration?: number[] } | null)?.multipleDuration,
+        isDynamic: !!(eventType as { isDynamic?: boolean }).isDynamic,
+      }),
+    };
 
     // Use "slots" mode to enable cache when available for getting calendar availability
     const mode: CalendarFetchMode = "slots";

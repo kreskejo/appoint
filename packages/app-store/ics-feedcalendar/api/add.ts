@@ -7,10 +7,19 @@ import prisma from "@calcom/prisma";
 import getInstalledAppPath from "../../_utils/getInstalledAppPath";
 import appConfig from "../config.json";
 import { BuildCalendarService } from "../lib";
+import { ICS_MAX_FEEDS } from "../lib/CalendarService";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === "POST") {
-    const { urls } = req.body;
+    const { urls } = req.body ?? {};
+    if (
+      !Array.isArray(urls) ||
+      urls.length === 0 ||
+      urls.length > ICS_MAX_FEEDS ||
+      urls.some((url) => typeof url !== "string" || url.length > 2048)
+    ) {
+      return res.status(400).json({ message: `Provide between 1 and ${ICS_MAX_FEEDS} feed URLs` });
+    }
     // Get user
     const user = await prisma.user.findFirstOrThrow({
       where: {

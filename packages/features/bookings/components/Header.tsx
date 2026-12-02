@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { useCallback, useMemo } from "react";
 import { shallow } from "zustand/shallow";
 
@@ -100,7 +101,7 @@ export function Header({
   };
   const formatMonthLabel = (date: Date) =>
     formatDateTime(date, { locale: i18n.language ?? "en", month: "short" });
-  const FormattedSelectedDateRange = () => {
+  const renderFormattedSelectedDateRange = () => {
     return (
       <h3 className="min-w-[150px] text-base font-semibold leading-4">
         {formatMonthLabel(selectedDate.toDate())} {selectedDate.format("D")}
@@ -116,7 +117,7 @@ export function Header({
   return (
     <div className="border-default relative z-10 flex border-b px-5 py-4 ltr:border-l rtl:border-r">
       <div className="flex items-center gap-5 rtl:grow">
-        <FormattedSelectedDateRange />
+        {renderFormattedSelectedDateRange()}
         <ButtonGroup>
           <Button
             className="group rtl:ml-1 rtl:rotate-180"

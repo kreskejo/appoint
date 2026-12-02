@@ -3,6 +3,7 @@ In this file we can edit all the Primitives from radix-ui/react-popover
 when building atoms package this will automatically replace the PopoverPrimitives used in components from all over the monorepo
 ensuring that we don't have issues with atoms.
 */
+import type { JSX } from "react";
 import * as PopoverPrimitives from "@radix-ui/react-popover-atoms";
 
 const Popover: typeof PopoverPrimitives.Root = PopoverPrimitives.Root;

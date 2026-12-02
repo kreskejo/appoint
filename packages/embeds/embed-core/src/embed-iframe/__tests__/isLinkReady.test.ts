@@ -13,7 +13,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("isLinkReady", async () => {
+describe("isLinkReady", () => {
   let isLinkReady: (props: { embedStore: EmbedStore }) => boolean;
   let embedStore: EmbedStore;
 

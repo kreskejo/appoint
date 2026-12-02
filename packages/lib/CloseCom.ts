@@ -30,12 +30,6 @@ export type CloseComLeadCreateResult = {
   id: string;
 };
 
-export type CloseComStatus = {
-  id: string;
-  organization_id: string;
-  label: string;
-};
-
 export type CloseComCustomActivityTypeCreate = {
   name: string;
   description: string;
@@ -121,26 +115,6 @@ export type CloseComCustomActivityFieldGet = {
 export type CloseComCustomActivityCreate = {
   custom_activity_type_id: string;
   lead_id: string;
-  [key: CloseComCustomActivityCustomField<string>]: string;
-};
-
-export type typeCloseComCustomActivityGet = {
-  organization_id: string;
-  contact_id: string;
-  date_updated: string;
-  user_name: string;
-  created_by_name: "Bruce Wayne";
-  id: string;
-  created_by: string;
-  status: string;
-  user_id: string;
-  users: string[];
-  lead_id: string;
-  _type: string;
-  updated_by: string;
-  custom_activity_type_id: string;
-  date_created: string;
-  updated_by_name: string;
   [key: CloseComCustomActivityCustomField<string>]: string;
 };
 

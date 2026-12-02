@@ -1,3 +1,4 @@
+import { productName as APP_NAME } from "@calcom/i18n/brand";
 import type { AppMeta } from "@calcom/types/App";
 
 export const metadata = {
@@ -7,14 +8,14 @@ export const metadata = {
   installed: true,
   categories: ["other"],
   logo: "icon.svg",
-  publisher: "Cal.diy",
+  publisher: APP_NAME,
   slug: "giphy",
   title: "Giphy",
   type: "giphy_other",
   url: "https://cal.com/apps/giphy",
   variant: "other",
   extendsFeature: "EventType",
-  email: "help@cal.com",
+  email: "support@example.com",
   dirName: "giphy",
   isOAuth: false,
 } as AppMeta;

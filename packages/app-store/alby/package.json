@@ -6,14 +6,13 @@
   "main": "./index.ts",
   "dependencies": {
     "@calcom/lib": "workspace:*",
-    "@getalby/lightning-tools": "5.1.2",
-    "@getalby/sdk": "4.0.0",
-    "@webbtc/webln-types": "3.0.0",
-    "react-qr-code": "2.0.18",
-    "svix": "0.85.1"
+    "@getalby/lightning-tools": "5.2.1",
+    "@getalby/sdk": "4.1.1",
+    "react-qr-code": "2.2.0",
+    "svix": "2.10.0"
   },
   "devDependencies": {
     "@calcom/types": "workspace:*"
   },
-  "description": "Your Bitcoin & Nostr companion for the web. Use Alby to charge Satoshi for your Cal.diy meetings.\r"
+  "description": "Your Bitcoin & Nostr companion for the web. Use Alby to charge Satoshi for your Appoint meetings.\r"
 }

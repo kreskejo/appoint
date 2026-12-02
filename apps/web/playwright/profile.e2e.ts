@@ -1,3 +1,5 @@
+import { emailChangeTokenIdentifier } from "@calcom/features/auth/lib/verifyEmail";
+import { IS_MAILHOG_ENABLED } from "@calcom/lib/constants";
 import { WEBAPP_URL } from "@calcom/lib/constants";
 import type { PrismaClient } from "@calcom/prisma";
 import type { Page } from "@playwright/test";
@@ -20,7 +22,8 @@ const expectInvitationEmailToBeReceived = async ({
   subject?: string | null;
   returnLink?: string;
 }) => {
-  if (!emails) return null;
+  // Without a mail catcher the fixture is a stub that returns nothing, so there is nothing to check.
+  if (!emails || !IS_MAILHOG_ENABLED) return null;
 
   const receivedEmails = await getEmailsReceivedByUser({ emails, userEmail });
   expect(receivedEmails?.total).toBe(1);
@@ -82,7 +85,7 @@ test.describe("Update Profile", () => {
     // Instead of dealing with emails in e2e lets just get the token and navigate to it
     const verificationToken = await prisma.verificationToken.findFirst({
       where: {
-        identifier: user.email,
+        identifier: emailChangeTokenIdentifier({ emailFrom: user.email, emailTo: email }),
       },
     });
 
@@ -140,7 +143,7 @@ test.describe("Update Profile", () => {
     // Instead of dealing with emails in e2e lets just get the token and navigate to it
     const verificationToken = await prisma.verificationToken.findFirst({
       where: {
-        identifier: user.email,
+        identifier: emailChangeTokenIdentifier({ emailFrom: user.email, emailTo: email }),
       },
     });
 
@@ -205,16 +208,19 @@ test.describe("Update Profile", () => {
     secondaryEmail: string;
   }) => {
     await test.step("the user receives the correct invitation link", async () => {
-      const verificationToken = await prisma.verificationToken.findFirst({
-        where: {
-          identifier: secondaryEmail,
-        },
-      });
+      // The mail first: waiting for it also waits for the token, which is written just before it is sent.
+      // Read the other way round, the token was sometimes not there yet.
       const inviteLink = await expectInvitationEmailToBeReceived({
         emails,
         userEmail: secondaryEmail,
         subject: "Verify your email address",
         returnLink: "verify-email",
+      });
+      const verificationToken = await prisma.verificationToken.findFirst({
+        where: {
+          identifier: secondaryEmail,
+        },
+        orderBy: { id: "desc" },
       });
       expect(inviteLink).toEqual(`${WEBAPP_URL}/api/auth/verify-email?token=${verificationToken?.token}`);
     });
@@ -231,7 +237,8 @@ test.describe("Update Profile", () => {
     await page.goto("/settings/my-account/profile");
     await page.waitForLoadState("networkidle");
 
-    await page.getByTestId("add-secondary-email").click();
+    // While the page takes over from the server there are two of these for a moment, one of them hidden.
+    await page.locator('[data-testid="add-secondary-email"]:visible').first().click();
 
     const secondaryEmailAddDialog = await page.waitForSelector('[data-testid="secondary-email-add-dialog"]');
     expect(await secondaryEmailAddDialog.isVisible()).toBe(true);
@@ -265,7 +272,12 @@ test.describe("Update Profile", () => {
         subject: "Verify your email address",
         returnLink: "verify-email",
       });
-      expect(inviteLink?.endsWith(`/api/auth/verify-email?token=${verificationToken?.token}`)).toEqual(true);
+      // null means no mail catcher is running; the link can then not be inspected.
+      if (inviteLink !== null) {
+        expect(inviteLink?.endsWith(`/api/auth/verify-email?token=${verificationToken?.token}`)).toEqual(
+          true
+        );
+      }
     });
 
     const primaryEmail = page.getByTestId("profile-form-email-0");
@@ -292,7 +304,8 @@ test.describe("Update Profile", () => {
     await user.apiLogin();
     await page.goto("/settings/my-account/profile");
 
-    await page.getByTestId("add-secondary-email").click();
+    // While the page takes over from the server there are two of these for a moment, one of them hidden.
+    await page.locator('[data-testid="add-secondary-email"]:visible').first().click();
 
     const secondaryEmail = `${emailInfo}-secondary-email@${emailDomain}`;
     const secondaryEmailInput = await page.getByTestId("secondary-email-input");
@@ -382,25 +395,30 @@ test.describe("Update Profile", () => {
     await expect(page.getByTestId("profile-form-email-1-unverified-badge")).toBeHidden();
   });
 
-  // TODO: This test is extremely flaky and has been failing a lot, blocking many PRs. Fix this.
-  // eslint-disable-next-line playwright/no-skipped-test
-  test.skip("Can resend verification link if the secondary email is unverified", async ({
+  test("Can resend verification link if the secondary email is unverified", async ({
     page,
     users,
     prisma,
     emails,
   }) => {
     const { secondaryEmail } = await createSecondaryEmail({ page, users });
-    // When a user is created a link is sent, we will delete it manually to make sure verification link works fine
+    // Adding the address sends a first link. Wait until that mail is there, then remove it and its token,
+    // so that what is checked below can only come from sending the link again.
+    await expectInvitationEmailToBeReceived({
+      emails,
+      userEmail: secondaryEmail,
+      subject: "Verify your email address",
+      returnLink: "verify-email",
+    });
+    const receivedEmails = await getEmailsReceivedByUser({ emails, userEmail: secondaryEmail });
+    for (const item of receivedEmails?.items ?? []) {
+      await emails.deleteMessage(item.ID);
+    }
     await prisma.verificationToken.deleteMany({
       where: {
         identifier: secondaryEmail,
       },
     });
-    const receivedEmails = await getEmailsReceivedByUser({ emails, userEmail: secondaryEmail });
-    if (receivedEmails?.items?.[0]?.ID) {
-      await emails.deleteMessage(receivedEmails.items[0].ID);
-    }
 
     await expect(page.getByTestId("profile-form-email-1-unverified-badge")).toBeVisible();
     await page.getByTestId("secondary-email-action-group-button").nth(1).click();

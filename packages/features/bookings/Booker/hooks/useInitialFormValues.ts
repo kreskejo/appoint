@@ -6,8 +6,6 @@ import type getBookingResponsesSchema from "@calcom/features/bookings/lib/getBoo
 import { getBookingResponsesPartialSchema } from "@calcom/features/bookings/lib/getBookingResponsesSchema";
 import type { BookerEvent } from "@calcom/features/bookings/types";
 
-export type useInitialFormValuesReturnType = ReturnType<typeof useInitialFormValues>;
-
 type UseInitialFormValuesProps = {
   eventType?: Pick<BookerEvent, "bookingFields" | "team" | "owner"> | null;
   rescheduleUid: string | null;

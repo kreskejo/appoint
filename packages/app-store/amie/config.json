@@ -10,7 +10,7 @@
     "calendar"
   ],
   "publisher": "Cal.com, Inc.",
-  "email": "support@cal.com",
+  "email": "support@example.com",
   "description": "The joyful productivity app\r\r",
   "__createdUsingCli": true,
   "dependencies": [

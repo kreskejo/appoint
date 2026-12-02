@@ -25,7 +25,7 @@ import { FormSkeleton } from "./Skeleton";
 type BookEventFormProps = {
   onCancel?: () => void;
   onSubmit: () => void;
-  errorRef: React.RefObject<HTMLDivElement>;
+  errorRef: React.RefObject<HTMLDivElement | null>;
   errors: UseBookingFormReturnType["errors"] & IUseBookingErrors;
   loadingStates: IUseBookingLoadingStates;
   bookingForm: UseBookingFormReturnType["bookingForm"];
@@ -174,7 +174,7 @@ export const BookEventForm = ({
           </div>
         ) : null}
 
-        {!isPlatform && (
+        {!isPlatform && WEBSITE_TERMS_URL && WEBSITE_PRIVACY_POLICY_URL && (
           <div className="my-3 w-full text-xs text-subtle">
             <ServerTrans
               t={t}
@@ -200,7 +200,7 @@ export const BookEventForm = ({
           </div>
         )}
 
-        {isPlatformBookerEmbed && (
+        {isPlatformBookerEmbed && WEBSITE_TERMS_URL && WEBSITE_PRIVACY_POLICY_URL && (
           <div className="my-3 w-full text-xs text-subtle">
             {t("proceeding_agreement")}{" "}
             <Link

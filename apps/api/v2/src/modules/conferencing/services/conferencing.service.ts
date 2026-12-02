@@ -1,3 +1,4 @@
+import { sealOAuthState } from "@/lib/oauth-state/oauth-state";
 import { OAuthCallbackState } from "@/modules/conferencing/controllers/conferencing.controller";
 import { ConferencingRepository } from "@/modules/conferencing/repositories/conferencing.repository";
 import { GoogleMeetService } from "@/modules/conferencing/services/google-meet.service";
@@ -128,10 +129,12 @@ export class ConferencingService {
   async generateOAuthUrl(app: string, state: OAuthCallbackState) {
     switch (app) {
       case ZOOM:
-        return await this.zoomVideoService.generateZoomAuthUrl(JSON.stringify(state));
+        return await this.zoomVideoService.generateZoomAuthUrl(sealOAuthState(JSON.stringify(state)));
 
       case OFFICE_365_VIDEO:
-        return await this.office365VideoService.generateOffice365AuthUrl(JSON.stringify(state));
+        return await this.office365VideoService.generateOffice365AuthUrl(
+          sealOAuthState(JSON.stringify(state))
+        );
 
       default:
         throw new BadRequestException(

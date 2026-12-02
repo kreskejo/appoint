@@ -27,7 +27,7 @@ import {
 } from "@calcom/ui/components/dropdown";
 import { List } from "@calcom/ui/components/list";
 import { showToast } from "@calcom/ui/components/toast";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType, Key, ReactNode } from "react";
 import { useCallback, useState } from "react";
 
 export type HandleDisconnect = (credentialId: number, app: App["slug"], teamId?: number) => void;
@@ -76,14 +76,16 @@ export const AppList = ({
     showToast("Default app updated successfully", "success");
   }, []);
 
-  const ChildAppCard = ({ item }: { item: AppCardApp }) => {
+  // A render function, not a component: as a component defined in here it was a new one on every render
+  // and its cards were rebuilt each time.
+  const renderChildAppCard = (item: AppCardApp, key: Key) => {
     const appSlug = item?.slug;
     const appIsDefault =
       appSlug === defaultConferencingApp?.appSlug ||
       (appSlug === "daily-video" && !defaultConferencingApp?.appSlug);
     return (
       <AppListCardComponent
-        key={item.name}
+        key={key}
         description={item.description}
         title={item.name}
         logo={item.logo}
@@ -153,13 +155,13 @@ export const AppList = ({
     const appCards = [];
 
     if (app.userCredentialIds.length) {
-      appCards.push(<ChildAppCard item={app} />);
+      appCards.push(renderChildAppCard(app, `user-${app.slug}`));
     }
     for (const team of app.teams) {
       if (team) {
         appCards.push(
-          <ChildAppCard
-            item={{
+          renderChildAppCard(
+            {
               ...app,
               credentialOwner: {
                 name: team.name,
@@ -168,8 +170,9 @@ export const AppList = ({
                 credentialId: team.credentialId,
                 readOnly: !team.isAdmin,
               },
-            }}
-          />
+            },
+            `team-${team.teamId}-${app.slug}`
+          )
         );
       }
     }
@@ -184,7 +187,7 @@ export const AppList = ({
         {data.items
           .filter((item) => item.invalidCredentialIds)
           .map((item, i) => {
-            if (!item.teams.length) return <ChildAppCard key={i} item={item} />;
+            if (!item.teams.length) return renderChildAppCard(item, i);
           })}
       </List>
       {locationType && (

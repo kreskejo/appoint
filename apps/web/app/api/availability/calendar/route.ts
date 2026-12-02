@@ -17,6 +17,9 @@ import prisma from "@calcom/prisma";
 
 import { buildLegacyRequest } from "@lib/buildLegacyCtx";
 
+import { assertSameOrigin } from "./assertSameOrigin";
+import { readRequestJson } from "app/api/parseRequestData";
+
 const selectedCalendarSelectSchema = z.object({
   integration: z.string(),
   externalId: z.string(),
@@ -44,7 +47,7 @@ async function authMiddleware() {
   return userWithCredentials;
 }
 
-// TODO: It doesn't seem to be used from within the app. It is possible that someone outside Cal.diy is using this GET endpoint
+// TODO: It doesn't seem to be used from within the app. It is possible that someone outside Appoint is using this GET endpoint
 async function getHandler() {
   const user = await authMiddleware();
 
@@ -69,9 +72,10 @@ async function getHandler() {
 }
 
 async function postHandler(req: NextRequest) {
+  assertSameOrigin(req);
   const user = await authMiddleware();
 
-  const body = await req.json();
+  const body = await readRequestJson(req);
   const { integration, externalId, credentialId, eventTypeId, delegationCredentialId } =
     selectedCalendarSelectSchema.parse(body);
 
@@ -88,6 +92,7 @@ async function postHandler(req: NextRequest) {
 }
 
 async function deleteHandler(req: NextRequest) {
+  assertSameOrigin(req);
   const user = await authMiddleware();
   const searchParams = Object.fromEntries(req.nextUrl.searchParams.entries());
 

@@ -33,7 +33,7 @@ export type MonthlyDigestEmailData = {
 export const MonthlyDigestEmail = (
   props: MonthlyDigestEmailData & Partial<React.ComponentProps<typeof BaseEmailHtml>>
 ) => {
-  const EventsDetails = () => {
+  const renderEventsDetails = () => {
     return (
       <div
         style={{
@@ -120,7 +120,7 @@ export const MonthlyDigestEmail = (
             teamName: props.team.name,
           })}
         </p>
-        <EventsDetails />
+        {renderEventsDetails()}
         <div
           style={{
             width: "100%",
