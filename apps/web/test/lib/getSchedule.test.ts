@@ -1973,6 +1973,10 @@ describe("getSchedule", () => {
     });
 
     test("test that PER_WEEK duration limits work correctly", async () => {
+      // A Sunday, so that the four days after it lie in one week. With the real date the test failed
+      // from Wednesday on, when the fourth day fell into the next week.
+      vi.setSystemTime("2024-05-19T00:00:13Z");
+
       const { dateString: plus1DateString } = getDate({ dateIncrement: 1 });
       const { dateString: plus2DateString } = getDate({ dateIncrement: 2 });
       const { dateString: plus3DateString } = getDate({ dateIncrement: 3 });

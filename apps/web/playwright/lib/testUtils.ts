@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import EventEmitter from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
@@ -9,6 +8,7 @@ import { BookingStatus, SchedulingType } from "@calcom/prisma/enums";
 import type { Frame, Page, Request as PlaywrightRequest } from "@playwright/test";
 import { expect } from "@playwright/test";
 import type { Messages } from "mailhog";
+import { emailVerificationSecret } from "@calcom/lib/emailVerificationSecret";
 import { totpRawGenerate } from "@calcom/lib/totp";
 import { v4 as uuid } from "uuid";
 import type { createEmailsFixture } from "../fixtures/emails";
@@ -441,11 +441,7 @@ export async function createUserWithSeatedEventAndAttendees(
 }
 
 export function generateTotpCode(email: string) {
-  const secret = createHash("md5")
-    .update(email + process.env.CALENDSO_ENCRYPTION_KEY)
-    .digest("hex");
-
-  return totpRawGenerate(secret, { step: 90 });
+  return totpRawGenerate(emailVerificationSecret(email), { step: 900 });
 }
 
 export async function fillStripeTestCheckout(page: Page) {

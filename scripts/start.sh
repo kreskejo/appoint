@@ -30,6 +30,25 @@ set -x
 # NOTE: if these values are the same, this will be skipped.
 scripts/replace-placeholder.sh "$BUILT_NEXT_PUBLIC_WEBAPP_URL" "$NEXT_PUBLIC_WEBAPP_URL"
 
+# Branding and legal links. An image built without build arguments for them carries the placeholders of
+# the Dockerfile (keep the two lists in step); they are replaced by the container's environment or, when
+# a variable is not set, by the default of packages/lib/constants.ts. An unset link becomes empty, which
+# hides it. An image built with fixed values has no placeholders, and nothing is replaced.
+set +x
+brand() {
+  scripts/replace-placeholder.sh "$1" "$2" --strict || exit 1
+}
+brand https://appoint-runtime-terms-url.invalid "$NEXT_PUBLIC_WEBSITE_TERMS_URL"
+brand https://appoint-runtime-privacy-policy-url.invalid "$NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL"
+brand https://appoint-runtime-help-url.invalid "$NEXT_PUBLIC_HELP_URL"
+brand APPOINT_RUNTIME_COMPANY_NAME "${NEXT_PUBLIC_COMPANY_NAME:-kreskejo GmbH}"
+brand appoint-runtime-support-mail-address@example.invalid "${NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS:-support@example.com}"
+brand APPOINT_RUNTIME_APP_NAME "${NEXT_PUBLIC_APP_NAME:-Appoint}"
+brand /appoint-runtime-logo.svg "${NEXT_PUBLIC_LOGO:-/appoint-logo-word.svg}"
+brand /appoint-runtime-logo-dark.svg "${NEXT_PUBLIC_LOGO_DARK:-/appoint-logo-word-black.svg}"
+brand /appoint-runtime-logo-icon.svg "${NEXT_PUBLIC_LOGO_ICON:-/appoint-icon-white.svg}"
+set -x
+
 # No npx in the image (see the runner stage of the Dockerfile), so the hoisted binaries are called directly.
 scripts/wait-for-it.sh ${DATABASE_HOST} -- echo "database is up"
 # Prisma 7 takes the schema path and the database URL from its config file.

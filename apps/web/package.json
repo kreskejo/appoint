@@ -1,6 +1,6 @@
 {
   "name": "@calcom/web",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "scripts": {
     "analyze": "ANALYZE=true next build",
@@ -83,7 +83,7 @@
     "bcryptjs": "3.0.3",
     "botid": "1.5.13",
     "classnames": "2.5.1",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "entities": "9.0.0",
     "handlebars": "4.7.10",
     "i18next": "27.1.1",

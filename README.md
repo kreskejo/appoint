@@ -121,6 +121,14 @@ switched off for the repository.
   build context. Containers receive their configuration through their environment (`env_file`).
 - `NEXT_PUBLIC_WEBAPP_URL` is compiled into the static files. If the run-time value differs, the container
   rewrites the files on start, which delays the first start.
+- The image `ghcr.io/kreskejo/appoint` takes the branding from the container's environment in the same way:
+  `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_COMPANY_NAME`, `NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS`,
+  `NEXT_PUBLIC_WEBSITE_TERMS_URL`, `NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL`, `NEXT_PUBLIC_HELP_URL`,
+  `NEXT_PUBLIC_LOGO`, `NEXT_PUBLIC_LOGO_DARK` and `NEXT_PUBLIC_LOGO_ICON`. A variable that is not set gets its
+  default. The values must not contain `" ' \ ` $ < >`. The files are rewritten on the first start of a
+  container, so create a new container after changing a value. An image you build with one of these as a
+  build argument (as `docker-compose.yml` does) keeps that value; the other `NEXT_PUBLIC_*` variables are
+  always fixed when the image is built.
 - Behind a reverse proxy, make sure the proxy passes the client address on. The rate limits are per client address.
   The web app takes it from the last entry of `x-forwarded-for`, which the nearest proxy writes. With more
   than one proxy in front of it set `WEB_TRUST_PROXY_HOPS`, or name the header your proxy overwrites in

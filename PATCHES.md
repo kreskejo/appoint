@@ -535,6 +535,37 @@ Made by kreskejo GmbH on the way from the patched Cal.diy to the first Appoint r
   use neutral addresses. The scripts that published `@calcom/platform-libraries` to npm are removed and the
   package is marked private; the API takes it from the workspace.
 
+## Changes for Appoint 1.0.1
+
+Made by kreskejo GmbH after the 1.0.0 release.
+
+- The six-digit code that proves an e-mail address is derived with HMAC-SHA256, keyed with
+  `CALENDSO_ENCRYPTION_KEY` (`packages/lib/emailVerificationSecret.ts`). Cal.diy took the MD5 digest of the
+  address followed by the key. A missing key is now an error where it used to give a code that followed
+  from the address alone. Codes sent before the update stop working; they last 15 minutes.
+- The Exchange calendar with NTLM sign-in checks the certificate of the server. Cal.diy switched the check
+  off for this connection, so someone on the network path could read the user name and password. A server
+  whose certificate comes from an internal authority needs `NODE_EXTRA_CA_CERTS`.
+- Dependencies raised for advisories published around the 1.0.0 release: `cross-spawn` 6.0.10 and 7.1.2
+  (CVE-2026-137199), `websocket-driver` 0.8.3 (CVE-2026-140004), `ws` 7.5.14 and 8.23.1 (CVE-2026-140009),
+  `tar` 8.0.5 (used by `node-gyp` during installation), `minimatch` 11.0.10 and `dompurify` 3.5.1
+  (GHSA-hrxw-jjj6-2g2j). Apart from `dompurify` they arrive through build tools, the test environment and
+  the Salesforce client; the audit of `scripts/ci-local.sh` is clean again.
+- The test for the weekly duration limit in `apps/web/test/lib/getSchedule.test.ts` runs at a fixed date.
+  It used the real date and failed from Wednesday to Saturday, when the days it looked at crossed into the
+  next week.
+- The published image takes its branding from the container's environment. `NEXT_PUBLIC_APP_NAME`,
+  `NEXT_PUBLIC_COMPANY_NAME`, `NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS`, `NEXT_PUBLIC_WEBSITE_TERMS_URL`,
+  `NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL`, `NEXT_PUBLIC_HELP_URL` and the three `NEXT_PUBLIC_LOGO*` variables
+  were fixed when the image was built, so the image of 1.0.0 showed "Appoint" and "kreskejo GmbH" and no
+  legal links whatever the container was given. Without build arguments the `Dockerfile` now builds with a
+  placeholder for each of them, and `scripts/start.sh` replaces the placeholders on start the way it
+  already replaced the address: with the value of the environment, or with the default when the variable
+  is not set (an unset link becomes empty and stays hidden). `scripts/replace-placeholder.sh` has a strict
+  mode for this that allows an empty value and refuses `" ' \ ` $ < >` and control characters, because the
+  value is written into JavaScript, JSON and HTML as it is. A build argument still fixes a value in the
+  image, so `docker-compose.yml` builds as before.
+
 ## Security audit, November 2026
 
 A full audit of the web app, the API and the integrations (every route, procedure and outbound request, tested

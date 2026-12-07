@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import process from "node:process";
 import {
   sendChangeOfEmailVerificationLink,
@@ -14,6 +14,7 @@ import logger from "@calcom/lib/logger";
 import { getTranslation } from "@calcom/i18n/server";
 import { hashEmail } from "@calcom/lib/server/PiiHasher";
 import { prisma } from "@calcom/prisma";
+import { emailVerificationSecret } from "@calcom/lib/emailVerificationSecret";
 import { totpRawGenerate } from "@calcom/lib/totp";
 
 const log = logger.getSubLogger({ prefix: [`[[Auth] `] });
@@ -102,11 +103,7 @@ export const sendEmailVerificationByCode = async ({
   }
 
   const translation = await getTranslation(language ?? "en", "common");
-  const secret = createHash("md5")
-    .update(email + process.env.CALENDSO_ENCRYPTION_KEY)
-    .digest("hex");
-
-  const code = totpRawGenerate(secret, { step: 900 });
+  const code = totpRawGenerate(emailVerificationSecret(email), { step: 900 });
 
   await sendEmailVerificationCode({
     language: translation,

@@ -209,7 +209,9 @@ class ExchangeCalendarService implements Calendar {
     if (this.payload.authenticationMethod === ExchangeAuthentication.NTLM) {
       const { XhrApi } = await import("@ewsjs/xhr");
       // The options object is merged into every request of this client (see getGuardedEwsRequestOptions)
-      const xhrOptions = { rejectUnauthorized: false, ...getGuardedEwsRequestOptions() };
+      // The certificate of the server is checked. A server with a certificate from an internal
+      // authority needs NODE_EXTRA_CA_CERTS.
+      const xhrOptions = getGuardedEwsRequestOptions();
       const xhr = new XhrApi(xhrOptions as never).useNtlmAuthentication(
         this.payload.username,
         this.payload.password

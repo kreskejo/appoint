@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.1 (2026-12-07)
+
+- **Dependencies:** updates for security advisories: `cross-spawn` 6.0.10 and 7.1.2 (CVE-2026-137199),
+  `websocket-driver` 0.8.3 (CVE-2026-140004), `ws` 7.5.14 and 8.23.1 (CVE-2026-140009), `tar` 8.0.5,
+  `minimatch` 11.0.10 and `dompurify` 3.5.1. The image is rebuilt on the current Debian packages.
+- **Branding at start:** the image takes `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_COMPANY_NAME`,
+  `NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS`, `NEXT_PUBLIC_WEBSITE_TERMS_URL`, `NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL`,
+  `NEXT_PUBLIC_HELP_URL` and the `NEXT_PUBLIC_LOGO*` variables from the container's environment, as it already
+  did with `NEXT_PUBLIC_WEBAPP_URL`. Building your own image for a name or legal links is no longer needed.
+- **Cryptography:** e-mail verification codes are derived with HMAC-SHA256 instead of MD5, and the
+  Exchange calendar with NTLM sign-in checks the server's certificate. An Exchange server with a certificate
+  from an internal authority needs `NODE_EXTRA_CA_CERTS`.
+
 ## 1.0.0 (2026-12-02)
 
 The first release of Appoint. It continues Cal.diy 6.2.0; [PATCHES.md](./PATCHES.md) lists every change

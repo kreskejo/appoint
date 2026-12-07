@@ -6,16 +6,20 @@ WORKDIR /calcom
 
 ## If we want to read any ENV variable from .env file, we need to first accept and pass it as an argument to the Dockerfile
 ARG NEXT_PUBLIC_LICENSE_CONSENT
-ARG NEXT_PUBLIC_WEBSITE_TERMS_URL
-ARG NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL
-# Branding: Next.js compiles NEXT_PUBLIC_* into the client bundle, so these have to be set at build time.
-ARG NEXT_PUBLIC_COMPANY_NAME
-ARG NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS
-ARG NEXT_PUBLIC_APP_NAME
-ARG NEXT_PUBLIC_LOGO
-ARG NEXT_PUBLIC_LOGO_DARK
-ARG NEXT_PUBLIC_LOGO_ICON
-ARG NEXT_PUBLIC_HELP_URL
+# Branding and legal links: Next.js compiles NEXT_PUBLIC_* into the static files. Without build arguments
+# the image is built with the placeholders below, and scripts/start.sh puts the values of the container's
+# environment (or the defaults) in their place when the container starts. A build argument, even an empty
+# one, fixes the value in the image instead; the container's environment then no longer changes it.
+# scripts/start.sh has the same list of placeholders, keep the two in step.
+ARG NEXT_PUBLIC_WEBSITE_TERMS_URL=https://appoint-runtime-terms-url.invalid
+ARG NEXT_PUBLIC_WEBSITE_PRIVACY_POLICY_URL=https://appoint-runtime-privacy-policy-url.invalid
+ARG NEXT_PUBLIC_COMPANY_NAME=APPOINT_RUNTIME_COMPANY_NAME
+ARG NEXT_PUBLIC_SUPPORT_MAIL_ADDRESS=appoint-runtime-support-mail-address@example.invalid
+ARG NEXT_PUBLIC_APP_NAME=APPOINT_RUNTIME_APP_NAME
+ARG NEXT_PUBLIC_LOGO=/appoint-runtime-logo.svg
+ARG NEXT_PUBLIC_LOGO_DARK=/appoint-runtime-logo-dark.svg
+ARG NEXT_PUBLIC_LOGO_ICON=/appoint-runtime-logo-icon.svg
+ARG NEXT_PUBLIC_HELP_URL=https://appoint-runtime-help-url.invalid
 ARG NEXT_PUBLIC_ANALYTICS_ALLOWED_ORIGINS
 ARG CALCOM_TELEMETRY_DISABLED
 ARG DATABASE_URL
