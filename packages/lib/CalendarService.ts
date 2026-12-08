@@ -424,6 +424,11 @@ const calDavFetch = ((input: unknown, init?: Record<string, unknown>) =>
     context: "caldav",
   })) as unknown as typeof fetch;
 
+/** tsdav 2.5 reports a multiget whose object the server does not hold as this error. */
+function isNotFoundCollectionQuery(reason: unknown): boolean {
+  return reason instanceof Error && reason.message.startsWith("Collection query failed: 404");
+}
+
 export default abstract class BaseCalendarService implements Calendar {
   private url = "";
   private credentials: Record<string, string> = {};
@@ -1076,7 +1081,8 @@ export default abstract class BaseCalendarService implements Calendar {
     calId: string,
     dateFrom: string | null,
     dateTo: string | null,
-    objectUrls?: string[] | null
+    objectUrls?: string[] | null,
+    { logFailure = true }: { logFailure?: boolean } = {}
   ) {
     try {
       const objects = await fetchCalendarObjects({
@@ -1097,7 +1103,7 @@ export default abstract class BaseCalendarService implements Calendar {
 
       return this.parseCalendarObjects(objects);
     } catch (reason) {
-      logger.error(reason);
+      if (logFailure) logger.error(reason);
       throw reason;
     }
   }
@@ -1109,7 +1115,21 @@ export default abstract class BaseCalendarService implements Calendar {
 
     for (const cal of calendars) {
       const objectUrl = `${cal.externalId}${uid}.ics`;
-      let calEvents = await this.getEvents(cal.externalId, null, null, [objectUrl]);
+      let calEvents: Awaited<ReturnType<typeof this.getEvents>> = [];
+      try {
+        calEvents = await this.getEvents(cal.externalId, null, null, [objectUrl], { logFailure: false });
+      } catch (reason) {
+        // Since tsdav 2.5 the multiget throws ("Collection query failed: 404") when the server reports
+        // the requested object as not found, which is the normal answer from every calendar of the
+        // account that does not hold the event (Stalwart answers so). Without this catch, update and
+        // delete stopped at the first such calendar and the event stayed in the user's calendar. Any
+        // other failure falls back to the direct read as well, which decides on its own.
+        if (!isNotFoundCollectionQuery(reason)) {
+          this.log.warn("calendar-multiget failed, reading the object directly", {
+            error: reason instanceof Error ? reason.message : String(reason),
+          });
+        }
+      }
 
       // Some servers answer the calendar-multiget REPORT with no object although it exists. The event
       // would then never be updated or deleted, so the object is read directly from its known address.

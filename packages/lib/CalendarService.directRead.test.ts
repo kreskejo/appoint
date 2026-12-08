@@ -192,6 +192,64 @@ describe("CalDAV events the calendar-multiget does not return", () => {
   });
 });
 
+describe("CalDAV servers that answer the multiget with 404 (tsdav 2.5 throws)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const tsdavNotFound = () => new Error("Collection query failed: 404 Not Found. ");
+
+  it("deletes the event when every multiget throws 404", async () => {
+    vi.mocked(fetchCalendarObjects).mockRejectedValue(tsdavNotFound());
+    vi.stubGlobal("fetch", serverHoldingTheEvent());
+
+    await new TestCalendarService().deleteEvent(UID);
+
+    expect(deleteCalendarObject).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(deleteCalendarObject).mock.calls[0][0].calendarObject).toEqual({
+      url: OBJECT_URL,
+      etag: '"etag-1"',
+    });
+  });
+
+  it("deletes the event when only the calendar holding it answers the multiget", async () => {
+    vi.mocked(fetchCalendarObjects).mockImplementation(async (params) => {
+      if (params?.calendar.url === CALENDAR_URL) return [{ url: OBJECT_URL, etag: '"etag-1"', data: storedEvent }];
+      throw tsdavNotFound();
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
+
+    await new TestCalendarService().deleteEvent(UID);
+
+    expect(deleteCalendarObject).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates the event of a rescheduled booking when the multiget throws 404", async () => {
+    vi.mocked(fetchCalendarObjects).mockRejectedValue(tsdavNotFound());
+    vi.stubGlobal("fetch", serverHoldingTheEvent());
+
+    await new TestCalendarService().updateEvent(UID, event);
+
+    expect(updateCalendarObject).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(updateCalendarObject).mock.calls[0][0].calendarObject.url).toBe(OBJECT_URL);
+  });
+
+  it("falls back to the direct read on other multiget failures", async () => {
+    vi.mocked(fetchCalendarObjects).mockRejectedValue(
+      new Error("Collection query failed: 500 Internal Server Error. ")
+    );
+    vi.stubGlobal("fetch", serverHoldingTheEvent());
+
+    await new TestCalendarService().deleteEvent(UID);
+
+    expect(deleteCalendarObject).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("CalDAV events the calendar-multiget returns", () => {
   beforeEach(() => {
     vi.clearAllMocks();

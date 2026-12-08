@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **CalDAV:** cancelling or rescheduling a booking removes or updates the event in the CalDAV calendar again.
+  Since 1.0.0 the event stayed when the account had more than one calendar.
+- **Settings at start:** `SSRF_ALLOW_PRIVATE_NETWORKS`, `TRPC_MAX_INPUT_ARRAY_ITEMS`, `TRPC_MAX_BATCH_SIZE`,
+  `WEB_TRUST_PROXY_HOPS`, `WEB_CLIENT_IP_HEADER`, `API_MAX_REQUEST_BODY_BYTES` and
+  `ALLOW_E2E_FLAG_IN_PRODUCTION` reach the web app. Before, the start through turbo dropped them, so a
+  CalDAV server in your own network stayed blocked with `SSRF_ALLOW_PRIVATE_NETWORKS=true`.
+
 ## 1.0.1 (2026-12-07)
 
 - **Dependencies:** updates for security advisories: `cross-spawn` 6.0.10 and 7.1.2 (CVE-2026-137199),

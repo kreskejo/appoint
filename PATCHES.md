@@ -566,6 +566,22 @@ Made by kreskejo GmbH after the 1.0.0 release.
   value is written into JavaScript, JSON and HTML as it is. A build argument still fixes a value in the
   image, so `docker-compose.yml` builds as before.
 
+## Changes after Appoint 1.0.1
+
+- Cancelling or rescheduling a booking removes or updates the event in a CalDAV calendar again. tsdav 2.5
+  throws `Collection query failed: 404` when the `calendar-multiget` reports the requested object as not
+  found, and that is the answer of every calendar of the account that does not hold the event (Stalwart
+  answers so). `getEventsByUID` asked the calendars one by one and stopped at the first such answer, so the
+  direct read of the object never ran and the event stayed in the calendar. It now treats the error as "not
+  in this calendar" and reads the object directly; other multiget failures fall back to the direct read
+  too and are logged as a warning. Tests in `packages/lib/CalendarService.directRead.test.ts`.
+- `turbo.json` passes the runtime settings that came with the security work to the web app:
+  `SSRF_ALLOW_PRIVATE_NETWORKS`, `TRPC_MAX_INPUT_ARRAY_ITEMS`, `TRPC_MAX_BATCH_SIZE`, `WEB_TRUST_PROXY_HOPS`,
+  `WEB_CLIENT_IP_HEADER`, `API_MAX_REQUEST_BODY_BYTES` and `ALLOW_E2E_FLAG_IN_PRODUCTION`. The image starts
+  the app through `turbo run start`, which runs in strict mode and hands a task only the variables
+  `turbo.json` names, so setting them on the container had no effect. A CalDAV server in the operator's own
+  network stayed blocked although `SSRF_ALLOW_PRIVATE_NETWORKS=true` was set.
+
 ## Security audit, November 2026
 
 A full audit of the web app, the API and the integrations (every route, procedure and outbound request, tested
