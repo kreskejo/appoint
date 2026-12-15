@@ -69,7 +69,7 @@ COPY packages ./packages
 
 RUN yarn config set httpTimeout 1200000
 ENV TURBO_TELEMETRY_DISABLED=1
-RUN npx turbo@2.11.11 prune --scope=@calcom/web --scope=@calcom/trpc --docker
+RUN npx turbo@2.11.14 prune --scope=@calcom/web --scope=@calcom/trpc --docker
 # yarn only names the file with the output of a failed install script; print it, so the build log shows why.
 RUN yarn install || { cat /tmp/xfs-*/build.log 2>/dev/null; exit 1; }
 

@@ -566,7 +566,7 @@ Made by kreskejo GmbH after the 1.0.0 release.
   value is written into JavaScript, JSON and HTML as it is. A build argument still fixes a value in the
   image, so `docker-compose.yml` builds as before.
 
-## Changes after Appoint 1.0.1
+## Changes for Appoint 1.0.2
 
 - Cancelling or rescheduling a booking removes or updates the event in a CalDAV calendar again. tsdav 2.5
   throws `Collection query failed: 404` when the `calendar-multiget` reports the requested object as not
@@ -581,6 +581,17 @@ Made by kreskejo GmbH after the 1.0.0 release.
   the app through `turbo run start`, which runs in strict mode and hands a task only the variables
   `turbo.json` names, so setting them on the container had no effect. A CalDAV server in the operator's own
   network stayed blocked although `SSRF_ALLOW_PRIVATE_NETWORKS=true` was set.
+- The web and documentation apps use Next.js 16.5.1. The bundle analyzer and third-party integrations
+  move with it. The API and platform types use NestJS 11.2.12. The API declared `qs` 6.17.1 but the
+  root resolution forced 6.16.1. Both now specify 6.17.2.
+- Updated tsdav to 2.5.2, sharp to 0.35.6, Nodemailer to 10.6.7 and Axios to 1.22.0. The lockfile
+  also brings `ws` to 7.5.15 and 8.23.2, `tar` to 8.1.8 and the 10.x and 11.x versions of
+  `minimatch` to 10.2.6 and 11.0.13.
+- Vitest, its UI and coverage provider use 5.1.2. The workspace and the Docker build both use
+  Turborepo 2.11.14.
+- Nextra's documentation layout separates `children` from its theme settings before validating them.
+  The schema still required `children`, so prerendering failed. A Yarn patch for `nextra-theme-docs`
+  4.6.1 omits that field when validating the settings. The layout renders the children separately.
 
 ## Security audit, November 2026
 

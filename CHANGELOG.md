@@ -1,13 +1,21 @@
 # Changelog
 
-## Unreleased
+## 1.0.2 (2026-12-15)
 
-- **CalDAV:** cancelling or rescheduling a booking removes or updates the event in the CalDAV calendar again.
-  Since 1.0.0 the event stayed when the account had more than one calendar.
-- **Settings at start:** `SSRF_ALLOW_PRIVATE_NETWORKS`, `TRPC_MAX_INPUT_ARRAY_ITEMS`, `TRPC_MAX_BATCH_SIZE`,
-  `WEB_TRUST_PROXY_HOPS`, `WEB_CLIENT_IP_HEADER`, `API_MAX_REQUEST_BODY_BYTES` and
-  `ALLOW_E2E_FLAG_IN_PRODUCTION` reach the web app. Before, the start through turbo dropped them, so a
-  CalDAV server in your own network stayed blocked with `SSRF_ALLOW_PRIVATE_NETWORKS=true`.
+- Cancelling or rescheduling a booking now removes or updates the event even when the **CalDAV account
+  has several calendars**. Since 1.0.0, an event could stay in the calendar if the first calendar
+  Appoint checked did not contain it.
+- **Turborepo now passes seven settings to the web app** at startup. These are `SSRF_ALLOW_PRIVATE_NETWORKS`,
+  `TRPC_MAX_INPUT_ARRAY_ITEMS`, `TRPC_MAX_BATCH_SIZE`, `WEB_TRUST_PROXY_HOPS`, `WEB_CLIENT_IP_HEADER`,
+  `API_MAX_REQUEST_BODY_BYTES` and `ALLOW_E2E_FLAG_IN_PRODUCTION`.
+- The web app uses Next.js 16.5.1 and the API uses NestJS 11.2.12. This release also updates tsdav
+  to 2.5.2, Nodemailer to 10.6.7 and sharp to 0.35.6. The API and the rest of the workspace now use
+  the same version of `qs` (6.17.2).
+- The documentation build generates all pages and the search index again. A validation error in
+  the Nextra layout previously stopped the build.
+
+**Upgrading from 1.0.1 requires no database migrations.** Check the seven settings above before
+recreating the container. Values you supplied earlier now take effect.
 
 ## 1.0.1 (2026-12-07)
 

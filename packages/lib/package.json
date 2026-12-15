@@ -24,11 +24,11 @@
     "jimp": "1.6.1",
     "lingo.dev": "0.138.12",
     "rrule": "2.8.1",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "short-uuid": "6.0.3",
     "spacetime": "7.18.0",
     "timezone-soft": "1.8.0",
-    "tsdav": "2.5.0",
+    "tsdav": "2.5.2",
     "tslog": "4.11.0",
     "uuid": "14.0.3"
   },
