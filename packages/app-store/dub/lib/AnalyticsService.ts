@@ -116,7 +116,7 @@ class DubService implements AnalyticsService {
       clickId: id,
       customerName: name,
       customerEmail: email,
-      externalId: externalId ?? email,
+      customerExternalId: externalId ?? email,
       eventName: eventName ?? `${APP_NAME} lead`,
     });
   }

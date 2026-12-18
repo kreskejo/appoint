@@ -135,7 +135,10 @@ async function writeIfChanged(filepath, newContent) {
     .catch(() => "");
   if (currentContent === newContent) return false;
   await fsExtra.writeFile(filepath, newContent, "utf8");
-  await $`node ${biomeBin} format --write ${filepath}`;
+  // Biome formats the TypeScript manifest. The sprite is already serialized SVG.
+  if (filepath.endsWith(".ts")) {
+    await $`node ${biomeBin} format --write ${filepath}`;
+  }
   return true;
 }
 

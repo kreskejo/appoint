@@ -20,7 +20,7 @@
     "@calcom/prisma": "workspace:*"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.7",
+    "@biomejs/biome": "2.6.11",
     "@calcom/tsconfig": "workspace:*",
     "prismock": "1.35.4",
     "vitest": "5.1.2"

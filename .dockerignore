@@ -1,6 +1,9 @@
 # Dependencies
 node_modules
 **/node_modules
+.yarn/cache
+.yarn/install-state.gz
+.yarn/unplugged
 
 # Build outputs
 .next

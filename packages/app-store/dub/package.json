@@ -6,7 +6,7 @@
   "main": "./index.ts",
   "dependencies": {
     "@calcom/lib": "workspace:*",
-    "dub-package": "npm:dub@^0.61.12"
+    "dub-package": "npm:dub@0.75.1"
   },
   "devDependencies": {
     "@calcom/types": "workspace:*"

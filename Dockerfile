@@ -69,7 +69,6 @@ COPY packages ./packages
 
 RUN yarn config set httpTimeout 1200000
 ENV TURBO_TELEMETRY_DISABLED=1
-RUN npx turbo@2.11.14 prune --scope=@calcom/web --scope=@calcom/trpc --docker
 # yarn only names the file with the output of a failed install script; print it, so the build log shows why.
 RUN yarn install || { cat /tmp/xfs-*/build.log 2>/dev/null; exit 1; }
 
@@ -79,42 +78,27 @@ RUN yarn workspace @calcom/trpc run build
 RUN yarn --cwd packages/embeds/embed-core workspace @calcom/embed-core run build
 RUN yarn --cwd apps/web workspace @calcom/web run copy-app-store-static
 RUN yarn --cwd apps/web workspace @calcom/web run build
-RUN rm -rf node_modules/.cache .yarn/cache apps/web/.next/cache
 
-FROM node:24-bookworm AS builder-two
-
-WORKDIR /calcom
-ARG NEXT_PUBLIC_WEBAPP_URL=http://localhost:3000
-
-ENV NODE_ENV=production
-
-COPY package.json .yarnrc.yml turbo.json i18n.json ./
-COPY .yarn ./.yarn
-COPY --from=builder /calcom/yarn.lock ./yarn.lock
-COPY --from=builder /calcom/node_modules ./node_modules
+# Reuse the installed tree while pruning. Copying it into a second build stage used
+# several extra gigabytes of disk space before the final image was assembled.
+FROM builder AS runtime-files
+RUN rm -rf node_modules/.cache .yarn/cache .yarn/install-state.gz .turbo apps/web/.next/cache \
+    apps/api playwright.config.ts
+COPY .yarnrc.yml ./
 # dev-only CLIs out of the runtime image (here, so the bytes never reach a runner layer):
 # trigger.dev (CLI, devDependency of @calcom/features) with its bundled @depot/cli + esbuild, and
 # the top-level esbuild binary — Go binaries with old toolchains (docker/grpc/stdlib CVEs), never
 # executed by `next start`/start.sh.
 RUN rm -rf node_modules/trigger.dev node_modules/@depot node_modules/@esbuild node_modules/esbuild
-COPY --from=builder /calcom/packages ./packages
-COPY --from=builder /calcom/apps/web ./apps/web
 # seed/test/codegen-only packages out of the runtime image (HIGH CVEs fixed only in the next
 # major): @faker-js/faker (imported only by *.test.ts / packages/lib/test), @snaplet/copycat (seed),
 # @graphql-tools + @graphql-codegen + graphql-config (salesforce codegen.ts). Nothing at runtime imports them.
 RUN find ./node_modules ./packages ./apps -type d \( -path '*/node_modules/@faker-js' -o -path '*/node_modules/@snaplet' \
     -o -path '*/node_modules/@graphql-tools' -o -path '*/node_modules/@graphql-codegen' -o -path '*/node_modules/graphql-config' \) \
     -prune -exec rm -rf {} +
-COPY --from=builder /calcom/packages/prisma/schema.prisma ./prisma/schema.prisma
+RUN mkdir -p prisma && cp packages/prisma/schema.prisma prisma/schema.prisma
 COPY scripts scripts
 RUN chmod +x scripts/*
-
-# Save value used during this build stage. If NEXT_PUBLIC_WEBAPP_URL and BUILT_NEXT_PUBLIC_WEBAPP_URL differ at
-# run-time, then start.sh will find/replace static values again.
-ENV NEXT_PUBLIC_WEBAPP_URL=$NEXT_PUBLIC_WEBAPP_URL \
-  BUILT_NEXT_PUBLIC_WEBAPP_URL=$NEXT_PUBLIC_WEBAPP_URL
-
-RUN scripts/replace-placeholder.sh http://NEXT_PUBLIC_WEBAPP_URL_PLACEHOLDER ${NEXT_PUBLIC_WEBAPP_URL}
 
 FROM node:24-bookworm-slim AS runner
 
@@ -130,10 +114,11 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/* \
   && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /root/.npm
 
-COPY --from=builder-two /calcom ./
+COPY --from=runtime-files /calcom ./
 ARG NEXT_PUBLIC_WEBAPP_URL=http://localhost:3000
 ENV NEXT_PUBLIC_WEBAPP_URL=$NEXT_PUBLIC_WEBAPP_URL \
   BUILT_NEXT_PUBLIC_WEBAPP_URL=$NEXT_PUBLIC_WEBAPP_URL
+RUN scripts/replace-placeholder.sh http://NEXT_PUBLIC_WEBAPP_URL_PLACEHOLDER "${NEXT_PUBLIC_WEBAPP_URL}"
 
 # `yarn start` runs through Turborepo, which reports usage to its maker unless told not to.
 ENV NODE_ENV=production \

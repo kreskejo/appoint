@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.3 (2026-12-18)
+
+- The web app and documentation use **Next.js 16.5.3**, including the
+  [security fixes in 16.5.2](https://github.com/vercel/next.js/releases/tag/v16.5.2).
+  The API uses NestJS 11.2.14.
+- Updated the Google and Dub clients. Appoint now sends Dub the customer identifier under
+  the new field name. The existing email fallback still applies.
+- The web image build uses less temporary disk space. It reuses the installed packages while
+  preparing the runtime files and skips an unused copy of the workspace.
+- Builds from source use the bundled Yarn 4.19.0 with Node.js 24.
+
+**Upgrading from 1.0.2 requires no database migrations.** See the
+[patch notes](./PATCHES.md#changes-for-appoint-103) for dependency details.
+
 ## 1.0.2 (2026-12-15)
 
 - Cancelling or rescheduling a booking now removes or updates the event even when the **CalDAV account

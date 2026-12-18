@@ -13,7 +13,7 @@
     "./locales/*": "./locales/*"
   },
   "dependencies": {
-    "i18next": "27.1.1"
+    "i18next": "27.2.15"
   },
   "devDependencies": {
     "@calcom/tsconfig": "workspace:*",

@@ -9,7 +9,7 @@
     "@getalby/lightning-tools": "5.2.1",
     "@getalby/sdk": "4.1.1",
     "react-qr-code": "2.2.0",
-    "svix": "2.10.0"
+    "svix": "2.11.2"
   },
   "devDependencies": {
     "@calcom/types": "workspace:*"

@@ -593,6 +593,25 @@ Made by kreskejo GmbH after the 1.0.0 release.
   The schema still required `children`, so prerendering failed. A Yarn patch for `nextra-theme-docs`
   4.6.1 omits that field when validating the settings. The layout renders the children separately.
 
+## Changes for Appoint 1.0.3
+
+- Updated 121 direct dependencies across the workspace. The web app, documentation, bundle analyzer
+  and Next.js integrations use 16.5.3. NestJS core uses 11.2.14. The Redis storage adapter still
+  requires NestJS 11 or earlier.
+- The API uses googleapis 191.0.0. Google clients that accept google-auth-library 11 now share
+  11.4.1 so they agree on the OAuth client type. The Dub 0.75.1 SDK calls the lead identifier
+  `customerExternalId`. The app passes the same identifier or email address as before.
+- The four tRPC packages use 11.28.5 to match the React Query adapter. The Unkey client stays at
+  2.1.4 because version 3 limits windows to 24 hours and Appoint uses a 30-day SMS window.
+  Kysely stays on the CommonJS-compatible 0.28 line and moves to 0.28.21.
+- Updated Yarn to 4.19.0, Turborepo to 2.11.17, Biome to 2.6.11 and Playwright to 1.66.1.
+  The phone number library patch applies to libphonenumber-js 1.13.19.
+- Regenerated the 154 icons with lucide-static 1.94.0. The icon generator now sends only the
+  TypeScript manifest to Biome. Biome rejected the generated SVG and stopped the web build.
+- The web Dockerfile no longer runs a separate Turborepo prune whose output went unused.
+  The runtime files come from the build tree after removing caches, API sources and development
+  tools. The final image still starts from the slim Node.js 24 base.
+
 ## Security audit, November 2026
 
 A full audit of the web app, the API and the integrations (every route, procedure and outbound request, tested
