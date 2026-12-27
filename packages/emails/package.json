@@ -10,7 +10,7 @@
     "@calcom/dayjs": "workspace:*",
     "@calcom/lib": "workspace:*",
     "rrule": "2.8.1",
-    "short-uuid": "6.0.3"
+    "short-uuid": "7.0.1"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0",

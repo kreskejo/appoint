@@ -8,7 +8,7 @@
   "dependencies": {
     "@calcom/lib": "workspace:*",
     "@calcom/prisma": "workspace:*",
-    "msw": "3.0.11",
+    "msw": "3.0.13",
     "windows-iana": "5.1.0"
   },
   "devDependencies": {

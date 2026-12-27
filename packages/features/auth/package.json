@@ -14,12 +14,12 @@
     "@calcom/trpc": "workspace:*",
     "@calcom/ui": "workspace:*",
     "bcryptjs": "3.0.3",
-    "dub": "0.75.1",
+    "dub": "0.76.0",
     "handlebars": "4.7.10",
     "jose": "6.3.1",
-    "lru-cache": "11.6.1",
+    "lru-cache": "11.6.8",
     "next-auth": "4.24.15",
-    "nodemailer": "10.6.7",
+    "nodemailer": "10.6.11",
     "otplib": "13.6.0"
   }
 }

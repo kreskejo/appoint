@@ -128,7 +128,8 @@ describe.skipIf(!live)("CalDAV calendar service against a real server", () => {
 
     const calendars = await service.listCalendars();
     expect(calendars.length).toBeGreaterThan(0);
-    const calendar = calendars[0];
+    // Choose a later calendar when possible so that rescheduling must look past the first one.
+    const calendar = calendars[calendars.length - 1];
     const selectedCalendars = [
       { externalId: calendar.externalId, integration: "caldav_calendar" },
     ] as IntegrationCalendar[];
@@ -147,7 +148,24 @@ describe.skipIf(!live)("CalDAV calendar service against a real server", () => {
       // Only the one occurrence inside the window counts, at its time in UTC.
       expect(await busy()).toEqual(normalise([...before, SERIES_IN_WINDOW]));
 
-      const created = await service.createEvent(booking("2027-01-27T13:00:00Z", "2027-01-27T13:45:00Z"), 1);
+      // Without a destination the service writes to every calendar on the account.
+      const event = booking("2027-01-27T13:00:00Z", "2027-01-27T13:45:00Z");
+      event.destinationCalendar = [
+        {
+          id: 1,
+          credentialId: 1,
+          userId: 1,
+          integration: "caldav_calendar",
+          externalId: calendar.externalId,
+          primaryEmail: null,
+          eventTypeId: null,
+          delegationCredentialId: null,
+          customCalendarReminder: null,
+          createdAt: null,
+          updatedAt: null,
+        },
+      ];
+      const created = await service.createEvent(event, 1);
       expect(created.uid).toBe(BOOKING_UID);
       expect(await busy()).toEqual(
         normalise([
@@ -161,7 +179,7 @@ describe.skipIf(!live)("CalDAV calendar service against a real server", () => {
         BOOKING_UID,
         booking("2027-01-28T15:00:00Z", "2027-01-28T15:30:00Z") as never
       );
-      expect(Array.isArray(updated) ? updated.length : 0).toBe(1);
+      expect(updated).toMatchObject([{ uid: BOOKING_UID, url: `${calendar.externalId}${BOOKING_UID}.ics` }]);
       expect(await busy()).toEqual(
         normalise([
           ...before,

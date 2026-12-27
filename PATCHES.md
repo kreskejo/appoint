@@ -612,6 +612,29 @@ Made by kreskejo GmbH after the 1.0.0 release.
   The runtime files come from the build tree after removing caches, API sources and development
   tools. The final image still starts from the slim Node.js 24 base.
 
+## Changes for Appoint 1.0.4
+
+- Updated 56 direct dependencies across the workspace. The web app and authentication package
+  now use [Nodemailer 10.6.11](https://github.com/nodemailer/nodemailer/releases/tag/v10.6.11).
+  This includes the address parsing changes in
+  [10.6.9](https://github.com/nodemailer/nodemailer/releases/tag/v10.6.9). The move to 11,
+  which also changes how SMTP options are interpreted, is separate.
+- Updated [DOMPurify to 3.5.2](https://github.com/cure53/DOMPurify/releases/tag/3.5.2)
+  and [markdown-it to 15.2.1](https://github.com/markdown-it/markdown-it/blob/15.2.1/CHANGELOG.md).
+  The lockfile uses [ws 7.5.16](https://github.com/websockets/ws/releases/tag/7.5.16) and
+  [8.23.4](https://github.com/websockets/ws/releases/tag/8.23.4), including the range
+  `^8.23.0` that previously resolved to 8.23.2. Updated socket.io-parser to 4.2.8.
+- CalDAV uses [tsdav 2.5.3](https://github.com/natelindev/tsdav/releases/tag/v2.5.3).
+  The live test now selects a destination calendar when creating the event and checks the updated
+  event URL. It used to write the booking to every calendar but expect a single update.
+  Booking and email packages use short-uuid 7.0.1. NestJS stays on the 11.x line with
+  11.2.15. Prisma CLI, Client and PostgreSQL adapter stay together on 7.10.1.
+- The tRPC packages move together to [11.28.6](https://github.com/trpc/trpc/releases/tag/v11.28.6).
+  The existing React Query adapter is deprecated upstream and receives bug fixes only.
+  Switching to the TanStack adapter requires a separate migration.
+- Updated Biome to 2.6.12, Vite to 8.4.6, webpack to 5.114.4, tar to 8.2.1 and
+  the 11.x versions of minimatch to 11.0.27.
+
 ## Security audit, November 2026
 
 A full audit of the web app, the API and the integrations (every route, procedure and outbound request, tested
@@ -825,7 +848,8 @@ against a running instance) and the fixes for what it found. Each fix has a test
   cookie race described above. "change booking page theme to dark" read the class of the page once, right
   after loading, and now waits for it (1 failure in 100 runs before, none in 80 after; the cause is taken
   from reading the test, the failure itself was not looked at in a recording).
-- CalDAV was run against one server (Stalwart 1.2.1). Other servers were not tried with tsdav 2.5.
+- CalDAV has been tested with Stalwart 1.2.1 and with a local Radicale 3.9.4 server. The Radicale
+  run covered tsdav 2.5.3 with one and two calendars. Other server implementations remain untested.
 - The tag manager app (GTM) runs whatever its container holds, and the owner of an event type chooses the
   container. That is the purpose of a tag manager, and it gives a signed-in user the same reach the
   script-address fields did. An instance whose users are not all trusted should not enable that app.

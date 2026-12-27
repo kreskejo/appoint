@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.4 (2026-12-27)
+
+- Updated Nodemailer to 10.6.11. The mail library now rejects more malformed recipient
+  addresses. Check saved addresses if delivery fails after the upgrade.
+- Updated DOMPurify to 3.5.2, markdown-it to 15.2.1 and both ws release lines to 7.5.16 and
+  8.23.4. These releases include upstream security fixes.
+- CalDAV now uses tsdav 2.5.3, which improves discovery on cPanel servers and handling of
+  calendar listings that include the collection itself.
+- The API uses NestJS 11.2.15 and Axios 1.23.0. The web app stays on Next.js 16.5.3.
+
+**Upgrading from 1.0.3 requires no database migrations.** See the
+[patch notes](./PATCHES.md#changes-for-appoint-104) for details.
+
 ## 1.0.3 (2026-12-18)
 
 - The web app and documentation use **Next.js 16.5.3**, including the
